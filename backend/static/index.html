@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenPilot</title>
+<style>
+  :root {
+    --bg: #0b0b0f; --card: #14141b; --line: #2a2a35; --text: #eeeef2; --muted: #9a9aa8;
+    --accent: #3b6cff; --ok: #3ddc84; --bad: #ff7b7b; --warn: #ffc857;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; padding: 16px 16px 48px;
+         max-width: 640px; background: var(--bg); color: var(--text); line-height: 1.45; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  label { display: block; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .muted { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+  code { background: #000; padding: 1px 6px; border-radius: 4px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; }
+  .user { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .user span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  select, textarea, .btn { width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; border-radius: 8px;
+         border: 1px solid var(--line); background: #1b1b24; color: var(--text); font-family: inherit; }
+  textarea { resize: vertical; min-height: 96px; }
+  select:focus, textarea:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .btn { cursor: pointer; font-weight: 600; min-height: 44px; }
+  .btn:hover:not(:disabled) { filter: brightness(1.15); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--bad); }
+  .btn.small { width: auto; margin-top: 0; padding: 6px 12px; font-size: 13px; min-height: 0; }
+
+  .badge { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; background: #444; white-space: nowrap; }
+  .badge.on { background: #145c2c; color: #b8f5cf; }
+  .badge.off { background: #6b1a1a; color: #ffc9c9; }
+  .badge.wait { background: #5c4a14; color: #ffe9a8; }
+
+  .steps { margin: 12px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .steps li { margin-bottom: 4px; }
+  #pairPanel { margin-top: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
+  .codebox { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  #pairCode { font-family: ui-monospace, Consolas, monospace; font-size: 32px; letter-spacing: 8px; font-weight: 700; flex: 1; }
+
+  #log { margin-top: 12px; background: #000; border-radius: 8px; padding: 10px; height: 260px; overflow-y: auto;
+         font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .line { margin-bottom: 4px; white-space: pre-wrap; word-break: break-word; }
+  .line .time { color: #5d5d6b; margin-right: 8px; }
+  .line.sys { color: #8a8a98; } .line.you { color: #8ab4ff; } .line.tool { color: #c4a7ff; }
+  .line.agent { color: var(--text); } .line.ok { color: var(--ok); } .line.err { color: var(--bad); }
+
+  #login { text-align: center; margin-top: 12vh; }
+  #login p { color: var(--muted); }
+  #loginMsg { color: var(--bad); font-size: 14px; min-height: 20px; }
+  #login .btn { max-width: 320px; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #26263a; color: var(--text);
+           padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); font-size: 14px; max-width: 90%;
+           opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 10; }
+  #toast.show { opacity: 1; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+
+<body>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <main id="login" hidden>
+    <h1>ScreenPilot</h1>
+    <p>Control your computer's AI coding agent from anywhere.</p>
+    <button id="googleBtn" class="btn primary">Sign in with Google</button>
+    <p id="loginMsg"></p>
+  </main>
+
+  <main id="app" hidden>
+    <header class="top">
+      <h1>ScreenPilot</h1>
+      <div class="user">
+        <span id="who"></span>
+        <button id="signoutBtn" class="btn small">Sign out</button>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <h2>Your computer</h2>
+        <span id="badge" class="badge wait">Connecting…</span>
+      </div>
+
+      <div id="deviceRow" hidden>
+        <label for="device">Choose a computer</label>
+        <select id="device"></select>
+        <div class="row">
+          <p id="deviceMeta" class="muted"></p>
+          <button id="removeBtn" class="btn small danger">Remove</button>
+        </div>
+      </div>
+      <p id="emptyMsg" class="muted" hidden>No computer paired yet. Pair one to start sending tasks.</p>
+
+      <button id="pairBtn" class="btn">+ Pair a computer</button>
+      <div id="pairPanel" hidden>
+        <ol class="steps">
+          <li>Open a terminal on the computer you want to control.</li>
+          <li>Run <code>python agent.py pair</code></li>
+          <li>Type this code when it asks:</li>
+        </ol>
+        <div class="codebox">
+          <span id="pairCode"></span>
+          <button id="copyBtn" class="btn small">Copy</button>
+        </div>
+        <p id="pairTimer" class="muted"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>New task</h2>
+      <label for="project">Project</label>
+      <select id="project">
+        <option value="sandbox">sandbox</option>
+      </select>
+      <label for="prompt">What should the agent do?</label>
+      <textarea id="prompt" placeholder="e.g. Create a file hello.py that prints hello"></textarea>
+      <button id="send" class="btn primary">Send task</button>
+      <p id="offlineHint" class="muted" hidden>Your computer is offline. On it, run <code>python agent.py</code>.</p>
+      <p class="muted">Tip: press Ctrl+Enter to send.</p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Activity</h2>
+        <button id="clearBtn" class="btn small">Clear</button>
+      </div>
+      <div id="log" role="log" aria-live="polite"></div>
+    </section>
+  </main>
+
+<script>
+  const SUPABASE_URL = "https://nyjcbemcnldjstdwhgbw.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_Yx0RYn4ke1tnRE-2YHGzDw_i7yrtkKv";
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  const $ = (id) => document.getElementById(id);
+    const PING_EVERY = 10000;  // ms between pings
+  const DEAD_AFTER = 30000;  // ms of silence before the connection counts as dead
+  let lastHeard = 0;
+  let pingTimer = null;
+  let watchdogTimer = null;
+
+  let devices = [];
+  let deviceId = null;
+  let ws = null;
+  let socketGen = 0;      // makes sure only the newest openSocket() call wins
+  let laptopOnline = false;
+  let busy = false;       // a task is running
+  let wakeTimer = null;
+  let reconnectTimer = null;
+  let pairTimerId = null;
+  let pairPollId = null;
+  let started = false;
+  let toastTimer = null;
+
+  /* ---------- small UI helpers ---------- */
+
+  function log(kind, text) {
+    const box = $("log");
+    const line = document.createElement("div");
+    line.className = "line " + kind;
+    const time = document.createElement("span");
+    time.className = "time";
+    time.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const body = document.createElement("span");
+    body.textContent = text;  // textContent only: agent output is never treated as HTML
+    line.append(time, body);
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function toast(message) {
+    const t = $("toast");
+    t.textContent = message;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove("show"); }, 3500);
+  }
+
+  function friendly(e) {
+    if (e && e.status === 401) return "Your session expired or this account is not allowed. Sign in again.";
+    if (e && e.status === 429) return "Too many attempts. Wait a minute and try again.";
+    return (e && e.message) || "Something went wrong.";
+  }
+
+  function timeAgo(iso) {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    return Math.floor(s / 86400) + " days ago";
+  }
+
+  function renderMeta() {
+    const d = devices.find(function (x) { return x.id === deviceId; });
+    if (!d) { $("deviceMeta").textContent = ""; return; }
+    if (laptopOnline) $("deviceMeta").textContent = "Agent is running";
+    else $("deviceMeta").textContent = d.last_seen_at ? "Last seen " + timeAgo(d.last_seen_at) : "Never connected";
+  }
+
+  function updateSend() {
+    $("send").disabled = busy || !laptopOnline;
+    $("send").textContent = busy ? "Running…" : "Send task";
+    $("offlineHint").hidden = laptopOnline || !deviceId;
+  }
+
+  function setBadge(state) {
+    const map = { online: ["Online", "on"], offline: ["Offline", "off"], connecting: ["Connecting…", "wait"] };
+    $("badge").textContent = map[state][0];
+    $("badge").className = "badge " + map[state][1];
+    laptopOnline = state === "online";
+    if (!laptopOnline) busy = false;
+    updateSend();
+    renderMeta();
+  }
+
+  /* ---------- talking to the backend ---------- */
+
+  async function getJwt() {
+    const { data } = await sb.auth.getSession();
+    return data.session ? data.session.access_token : null;
+  }
+
+  async function api(path, options) {
+    options = options || {};
+    const jwt = await getJwt();
+    if (!jwt) throw new Error("Not signed in");
+    const headers = Object.assign({}, options.headers, { Authorization: "Bearer " + jwt });
+    const r = await fetch(path, Object.assign({}, options, { headers: headers }));
+    if (!r.ok) {
+      let detail = "";
+      try { detail = (await r.json()).detail; } catch (e) { /* not JSON */ }
+      const err = new Error(detail || "Request failed (" + r.status + ")");
+      err.status = r.status;
+      throw err;
+    }
+    return r.json();
+  }
+
+  /* ---------- devices ---------- */
+
+  async function loadDevices(selectId) {
+    devices = await api("/api/devices");
+    const sel = $("device");
+    sel.innerHTML = "";
+    devices.forEach(function (d) {
+      const o = document.createElement("option");
+      o.value = d.id;
+      o.textContent = d.name;  // textContent, never innerHTML
+      sel.appendChild(o);
+    });
+    const has = devices.length > 0;
+    $("deviceRow").hidden = !has;
+    $("emptyMsg").hidden = has;
+    if (!has) {
+      deviceId = null;
+      closeSocket();
+      setBadge("offline");
+      return;
+    }
+    const keep = selectId || (devices.some(function (d) { return d.id === deviceId; }) ? deviceId : devices[0].id);
+    sel.value = keep;
+    if (keep !== deviceId || !ws) {
+      deviceId = keep;
+      openSocket();
+    }
+    renderMeta();
+  }
+
+  async function removeDevice() {
+    const d = devices.find(function (x) { return x.id === deviceId; });
+    if (!d) return;
+    if (!confirm('Remove "' + d.name + '"? It will be disconnected and must be paired again to be used.')) return;
+    try {
+      await api("/api/devices/" + d.id, { method: "DELETE" });
+      toast("Computer removed.");
+      log("sys", 'Removed "' + d.name + '"');
+      deviceId = null;
+      await loadDevices();
+    } catch (e) {
+      toast(friendly(e));
+    }
+  }
+
+  /* ---------- pairing ---------- */
+
+  function stopPairing(expired) {
+    clearInterval(pairTimerId);
+    clearInterval(pairPollId);
+    pairTimerId = null;
+    pairPollId = null;
+    if (expired) {
+      $("pairCode").textContent = "——";
+      $("pairTimer").textContent = "Code expired. Click “+ Pair a computer” for a new one.";
+    } else {
+      $("pairPanel").hidden = true;
+    }
+  }
+
+  function showPairing(code, seconds) {
+    stopPairing(false);
+    $("pairPanel").hidden = false;
+    $("pairCode").textContent = code;
+    const endsAt = Date.now() + seconds * 1000;
+    function tick() {
+      const left = Math.round((endsAt - Date.now()) / 1000);
+      if (left <= 0) { stopPairing(true); return; }
+      const m = Math.floor(left / 60);
+      const s = String(left % 60).padStart(2, "0");
+      $("pairTimer").textContent = "Expires in " + m + ":" + s + ". Waiting for your computer…";
+    }
+    tick();
+    pairTimerId = setInterval(tick, 1000);
+    pairPollId = setInterval(checkPaired, 4000);
+  }
+
+  async function startPairing() {
+    try {
+      const d = await api("/api/pair/start", { method: "POST" });
+      showPairing(d.code, d.expires_in);
+    } catch (e) {
+      toast(friendly(e));
+    }
+  }
+
+  async function checkPaired() {
+    try {
+      const list = await api("/api/devices");
+      const known = new Set(devices.map(function (d) { return d.id; }));
+      const fresh = list.find(function (d) { return !known.has(d.id); });
+      if (fresh) {
+        stopPairing(false);
+        await loadDevices(fresh.id);
+        toast("Computer paired. You can send tasks now.");
+        log("ok", 'Paired "' + fresh.name + '"');
+      }
+    } catch (e) { /* try again on the next tick */ }
+  }
+
+  async function copyCode() {
+    const code = $("pairCode").textContent;
+    if (!/^\d{6}$/.test(code)) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast("Code copied.");
+    } catch (e) {
+      toast("Copy failed. Select the code and copy it by hand.");
+    }
+  }
+
+  /* ---------- WebSocket to the backend ---------- */
+
+  function closeSocket() {
+    socketGen++;  // cancels any openSocket() still waiting for the login token
+    clearTimeout(wakeTimer);
+    
+    clearInterval(pingTimer);
+    clearInterval(watchdogTimer);
+    if (ws) {
+      ws.onopen = null; ws.onclose = null; ws.onmessage = null;
+      try { ws.close(); } catch (e) { /* already closed */ }
+      ws = null;
+    }
+  }
+
+  async function openSocket() {
+    closeSocket();
+    const gen = socketGen;
+    if (!deviceId) return;
+    setBadge("connecting");
+    const jwt = await getJwt();
+    if (gen !== socketGen || !jwt) return;  // a newer call took over, or signed out
+
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const sock = new WebSocket(scheme + "://" + location.host + "/ws/phone/" + deviceId);
+    ws = sock;
+    wakeTimer = setTimeout(function () {
+      if (sock.readyState === 0) log("sys", "Waking up the server… the free plan can take up to a minute.");
+    }, 4000);
+
+    sock.onopen = function () {
+      clearTimeout(wakeTimer);
+      sock.send(JSON.stringify({ type: "auth", jwt: jwt }));
+            lastHeard = Date.now();
+      pingTimer = setInterval(function () {
+        if (sock.readyState === 1) sock.send(JSON.stringify({ type: "ping" }));
+      }, PING_EVERY);
+      watchdogTimer = setInterval(function () {
+        if (ws === sock && Date.now() - lastHeard > DEAD_AFTER) {
+          log("sys", "Connection lost. Reconnecting…");
+          openSocket();
+        }
+      }, 5000);
+    };
+    sock.onmessage = function (e) {
+      lastHeard = Date.now();
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (!sock.authed) { sock.authed = true; log("sys", "Connected to server"); }
+      handle(m);
+    };
+    sock.onclose = function (e) {
+      clearTimeout(wakeTimer);
+      if (ws !== sock) return;
+      ws = null;
+      setBadge(e.code === 1008 ? "offline" : "connecting");
+      if (e.code === 1008) {
+        log("err", "Access refused. This account does not own this computer, or it is not on the allow-list.");
+        return;
+      }
+      log("sys", "Disconnected. Retrying…");
+      reconnectTimer = setTimeout(openSocket, 3000);
+    };
+  }
+
+  function handle(m) {
+    if (m.type === "device.status") {
+      setBadge(m.online ? "online" : "offline");
+      if (!m.online) {
+        const d = devices.find(function (x) { return x.id === deviceId; });
+        if (d) d.last_seen_at = new Date().toISOString();
+        renderMeta();
+      }
+      log("sys", m.online ? "Your computer is online" : "Your computer went offline");
+    } else if (m.type === "task.status") {
+      log("sys", "Status: " + m.status);
+    } else if (m.type === "task.event") {
+      log(m.kind === "tool" ? "tool" : "agent", (m.kind === "tool" ? "[tool] " : "") + m.text);
+    } else if (m.type === "task.finished") {
+      let line = "Finished: " + m.status;
+      if (m.error) line += " (" + m.error + ")";
+      if (m.seconds !== undefined) line += " | " + m.seconds + "s | " + m.tokens + " tokens | cost " + m.cost;
+      log(m.status === "completed" ? "ok" : "err", line);
+      busy = false;
+      updateSend();
+    } else if (m.type === "error") {
+      log("err", "Error: " + m.message);
+      busy = false;
+      updateSend();
+    }
+  }
+
+  function sendTask() {
+    const prompt = $("prompt").value.trim();
+    if (!prompt) { toast("Type what the agent should do first."); $("prompt").focus(); return; }
+    if (!ws || ws.readyState !== 1) { toast("Not connected yet."); return; }
+    if (!laptopOnline) { toast("Your computer is offline."); return; }
+    ws.send(JSON.stringify({
+      type: "task.start",
+      task_id: "t" + Date.now(),
+      project: $("project").value,
+      prompt: prompt
+    }));
+    log("you", "> " + prompt);
+    $("prompt").value = "";
+    busy = true;
+    updateSend();
+  }
+
+  /* ---------- login / logout ---------- */
+
+  async function init() {
+    try {
+      await loadDevices();
+    } catch (e) {
+      log("err", friendly(e));
+      started = false;
+    }
+  }
+
+  function showApp(session) {
+    if (session) {
+      $("login").hidden = true;
+      $("app").hidden = false;
+      $("who").textContent = session.user.email;
+      if (!started) {
+        started = true;
+        setTimeout(init, 0);  // run outside the auth callback
+      }
+    } else {
+      started = false;
+      stopPairing(false);
+      closeSocket();
+      devices = [];
+      deviceId = null;
+      $("login").hidden = false;
+      $("app").hidden = true;
+    }
+  }
+
+  async function signInGoogle() {
+    const { error } = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: location.origin + "/" }
+    });
+    if (error) $("loginMsg").textContent = error.message;
+  }
+
+  /* ---------- wire up buttons ---------- */
+
+    function probeNow() {
+    if (!started || !deviceId) return;
+    const sock = ws;
+    if (sock && sock.readyState === 0) return;  // still connecting
+    if (!sock || sock.readyState !== 1) { openSocket(); return; }
+    const mark = lastHeard;
+    try { sock.send(JSON.stringify({ type: "ping" })); } catch (e) { openSocket(); return; }
+    setTimeout(function () { if (ws === sock && lastHeard === mark) openSocket(); }, 5000);
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) probeNow(); });
+  window.addEventListener("online", probeNow);
+
+  $("googleBtn").addEventListener("click", signInGoogle);
+  $("signoutBtn").addEventListener("click", function () { sb.auth.signOut(); });
+  $("pairBtn").addEventListener("click", startPairing);
+  $("copyBtn").addEventListener("click", copyCode);
+  $("removeBtn").addEventListener("click", removeDevice);
+  $("send").addEventListener("click", sendTask);
+  $("clearBtn").addEventListener("click", function () { $("log").textContent = ""; });
+  $("device").addEventListener("change", function () {
+    deviceId = this.value;
+    openSocket();
+    renderMeta();
+  });
+  $("prompt").addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") sendTask();
+  });
+
+  sb.auth.onAuthStateChange(function (event, session) { showApp(session); });
+</script>
+</body>
+</html>

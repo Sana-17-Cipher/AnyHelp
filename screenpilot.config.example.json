@@ -1,0 +1,10 @@
+{
+  "webPort": 3000,
+  "apiPort": 8000,
+  "webUrl": "",
+  "apiUrl": "",
+  "supabaseUrl": "https://YOUR-PROJECT.supabase.co",
+  "supabasePublishableKey": "",
+  "supabaseSecretKey": "",
+  "allowedEmails": ""
+}

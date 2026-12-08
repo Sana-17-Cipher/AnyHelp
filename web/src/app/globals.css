@@ -1,0 +1,529 @@
+:root {
+  color-scheme: dark;
+  font:
+    14px Arial,
+    Helvetica,
+    sans-serif;
+  color: #eee;
+  background: #000;
+}
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+}
+button:hover,
+.chosen {
+  background: #222;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+input,
+textarea {
+  border: 0;
+  background: transparent;
+  min-width: 0;
+}
+.shell {
+  display: grid;
+  grid-template-columns: clamp(175px, 20vw, 250px) 1fr;
+  min-height: 100dvh;
+}
+.collapsed {
+  grid-template-columns: 1fr;
+}
+.collapsed aside,
+.mobileHead,
+nav,
+.mobileEmpty,
+.scanner {
+  display: none;
+}
+aside {
+  background: #101010;
+  border-right: 1px solid #232323;
+  padding: 14px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+aside strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 8px 18px;
+}
+aside button {
+  justify-content: flex-start;
+  color: #aaa;
+}
+aside small,
+aside p {
+  color: #888;
+  margin: 18px 9px 6px;
+}
+aside p {
+  text-align: center;
+  font-size: 12px;
+}
+.chosen {
+  color: white;
+}
+main {
+  position: relative;
+  min-width: 0;
+}
+header,
+.mobileHead,
+.bar,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+header {
+  height: 43px;
+  padding: 0 14px;
+  border-bottom: 1px solid #191919;
+  font-size: 13px;
+}
+header span,
+header i,
+p,
+small {
+  color: #969696;
+}
+header i {
+  font-style: normal;
+}
+.workspace,
+.mobileEmpty {
+  position: absolute;
+  inset: 43px 0 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+.workspace {
+  display: flex;
+  padding: 24px;
+  transform: translateY(-2vh);
+}
+h1 {
+  font-size: clamp(24px, 2.6vw, 36px);
+  font-weight: 550;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+.composer {
+  width: min(100%, 800px);
+  margin-top: 13px;
+  background: #101010;
+  border: 1px solid #202020;
+  border-radius: 16px;
+  padding: 16px;
+}
+.composer textarea {
+  width: 100%;
+  height: 58px;
+  resize: none;
+}
+.composer footer input {
+  margin-right: auto;
+  width: 35%;
+}
+.composer footer button:last-child {
+  border-radius: 50%;
+  background: #2b2b2b;
+}
+article {
+  max-width: 1160px;
+  margin: auto;
+  padding: 30px clamp(20px, 4vw, 60px);
+}
+h3 {
+  font-size: 16px;
+  margin: 0 0 14px 12px;
+}
+.card,
+.methods section {
+  background: #090909;
+  border: 1px solid #202020;
+  border-radius: 12px;
+  padding: 18px;
+}
+p {
+  line-height: 1.5;
+  margin-top: 6px;
+}
+.bar {
+  margin: 24px 0 10px;
+}
+.bar > button:last-child {
+  margin-left: auto;
+}
+.switch {
+  background: #101010;
+  border-radius: 7px;
+  padding: 2px;
+}
+.switch button {
+  padding: 4px 9px;
+}
+.panel {
+  padding: 0;
+  overflow: hidden;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #222;
+}
+.empty {
+  text-align: center;
+  padding: 50px 18px;
+}
+.empty p {
+  max-width: 300px;
+  margin: 6px auto;
+}
+.tile {
+  display: inline-flex;
+  border-radius: 8px;
+  background: #151515;
+  padding: 12px;
+  margin-bottom: 30px;
+}
+.map,
+.list {
+  padding: 24px;
+}
+.map {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 180px;
+  background: radial-gradient(#242424 1px, transparent 1px) 0 0/24px 24px;
+}
+.map strong,
+.map button,
+.list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #303030;
+  background: #111;
+  border-radius: 10px;
+  padding: 12px;
+}
+.map strong {
+  position: relative;
+}
+.map:after {
+  content: "";
+  height: 1px;
+  background: #259877;
+  flex: 1;
+  order: 1;
+}
+.map > div {
+  order: 2;
+}
+.activity {
+  margin: 24px;
+  background: #17161e;
+  border-radius: 14px;
+  padding: 20px;
+}
+.activity .bar,
+dialog .bar {
+  margin: 0;
+}
+.activity pre {
+  background: #000;
+  color: #a4b0ba;
+  min-height: 220px;
+  max-height: 65vh;
+  padding: 15px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.toast {
+  position: fixed;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #292727;
+  padding: 12px;
+  border-radius: 9px;
+}
+.mobileHead {
+  display: none;
+}
+dialog {
+  width: min(720px, 95vw);
+  background: #050505;
+  border: 1px solid #292929;
+  color: inherit;
+  border-radius: 16px;
+  padding: 24px;
+}
+dialog::backdrop {
+  background: #000b;
+}
+.methods,
+.fields {
+  display: flex;
+  gap: 12px;
+  margin: 18px 0;
+}
+.methods section {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  font-size: 13px;
+}
+.methods section:first-child {
+  border-color: #234680;
+  background: #070a12;
+}
+.fields label {
+  flex: 1;
+  font-size: 13px;
+}
+.fields label:first-child {
+  flex: 2;
+}
+.fields input,
+.submit {
+  width: 100%;
+  margin-top: 7px;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #101010;
+  padding: 9px;
+}
+.submit {
+  margin-top: 15px;
+}
+dialog form p {
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  .shell,
+  .collapsed {
+    display: block;
+    background: #141414;
+  }
+  aside,
+  header,
+  .methods,
+  dialog > p,
+  .workspace:has(+ .mobileEmpty) {
+    display: none;
+  }
+  main {
+    background: #0a0a0a;
+    min-height: 100dvh;
+    padding-bottom: 90px;
+  }
+  .mobileHead {
+    display: flex;
+    justify-content: space-between;
+    padding: 0 20px;
+    height: 90px;
+    background: #151515;
+    font-size: 22px;
+  }
+  .mobileHead:after {
+    content: "";
+    position: absolute;
+    top: 90px;
+    left: 0;
+    right: 0;
+    height: 24px;
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -12px #151515;
+    pointer-events: none;
+  }
+  .mobileHead svg,
+  nav svg {
+    width: 22px;
+    height: 22px;
+  }
+  .mobileEmpty {
+    display: flex;
+    inset: 90px 0 84px;
+    text-align: center;
+  }
+  .mobileEmpty h2 {
+    font-size: 23px;
+    line-height: 1.3;
+  }
+  .mobileEmpty p {
+    font-size: 17px;
+    max-width: 240px;
+    margin: 12px auto 20px;
+  }
+  .mobileEmpty .add,
+  .submit {
+    background: #396cf4;
+    border-radius: 15px;
+    padding: 17px 22px;
+  }
+  .mobileEmpty .add svg {
+    width: 22px;
+    height: 22px;
+  }
+  nav {
+    position: fixed;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 16px;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 40px;
+    background: #363636;
+    box-shadow: 0 5px 20px #0006;
+  }
+  nav button {
+    width: 60px;
+    height: 50px;
+    border-radius: 30px;
+  }
+  nav .chosen {
+    background: #545454;
+  }
+  .workspace {
+    inset: 90px 0 84px;
+  }
+  .bar {
+    flex-wrap: wrap;
+  }
+  .activity {
+    margin: 18px 12px;
+  }
+  .map {
+    gap: 4px;
+    padding: 12px;
+  }
+  .map button {
+    flex-wrap: wrap;
+  }
+  dialog {
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: #0b0b0b;
+    padding: 20px 14px;
+  }
+  dialog .bar {
+    height: 60px;
+  }
+  .scanner {
+    display: grid;
+    justify-items: center;
+    background: radial-gradient(ellipse, #222, #101010 65%, #0c0c0c);
+    border-radius: 24px;
+    padding: 38px 22px 20px;
+    text-align: center;
+  }
+  .scanner button {
+    height: 155px;
+    width: 155px;
+    border: 3px solid #ccc;
+    border-radius: 28px;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .scanner svg {
+    height: 38px;
+    width: 38px;
+  }
+  .scanner p {
+    margin-top: 16px;
+  }
+  .scanner video {
+    width: 100%;
+    max-height: 200px;
+  }
+  .fields {
+    display: block;
+    background: #222;
+    border-radius: 22px;
+    padding: 4px 16px;
+  }
+  .fields label {
+    display: flex;
+    align-items: center;
+    height: 50px;
+    color: #aaa;
+  }
+  .fields label + label {
+    border-top: 1px solid #333;
+  }
+  .fields input {
+    margin: 0 0 0 auto;
+    width: 68%;
+    border: 0;
+    background: none;
+  }
+  .submit {
+    color: white;
+  }
+  .toast {
+    width: 90%;
+  }
+}
+.pair-display {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.pair-display img {
+  display: block;
+  margin: 20px auto;
+  max-width: 100%;
+  height: auto;
+}
