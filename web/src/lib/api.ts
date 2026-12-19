@@ -26,6 +26,9 @@ type ApiOptions = Omit<RequestInit, "body"> & {
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { body, auth = true, headers, ...rest } = options;
   const finalHeaders = new Headers(headers);
+  if (new URL(config.apiUrl).hostname.endsWith(".ngrok-free.dev")) {
+    finalHeaders.set("ngrok-skip-browser-warning", "1");
+  }
 
   if (body !== undefined) {
     finalHeaders.set("Content-Type", "application/json");
@@ -53,7 +56,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   } catch {
     throw new ApiError(
       0,
-      "Cannot reach the ScreenPilot server. Is the backend running?",
+      "Cannot reach the AnyHelp server. Is the backend running?",
     );
   }
 

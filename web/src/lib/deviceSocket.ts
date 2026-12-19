@@ -133,7 +133,7 @@ export class DeviceSocket {
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.heartbeat = setInterval(() => {
-      this.send({ type: "ping" });
+      this.send({ type: "ping", jwt: this.token });
     }, PING_INTERVAL_MS);
   }
 

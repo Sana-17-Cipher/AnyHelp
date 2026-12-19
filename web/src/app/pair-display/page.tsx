@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
@@ -36,11 +36,11 @@ export default function PairDisplay() {
         <h1>Pair this laptop</h1>
         {pair ? (
           <>
-            <p>On your phone, open ScreenPilot and select Add environment.</p>
+            <p>On your phone, open AnyHelp and select Add environment.</p>
             {pair.qr && (
               <Image
                 src={pair.qr}
-                alt="ScreenPilot pairing QR code"
+                alt="AnyHelp pairing QR code"
                 width={256}
                 height={256}
                 unoptimized
@@ -50,11 +50,11 @@ export default function PairDisplay() {
               Scan the QR code or enter <strong>{pair.code}</strong>.
             </p>
             <p><a href={"/#pair=" + pair.code}>Open pairing link</a></p>
-            <p>The laptop connects automatically after approval when started with the ScreenPilot launcher.</p>
+            <p>The laptop connects automatically after approval when started with the AnyHelp launcher.</p>
           </>
         ) : (
           <p>
-            Restart ScreenPilot to request a fresh code.
+            Restart AnyHelp to request a fresh code.
           </p>
         )}
       </section>
