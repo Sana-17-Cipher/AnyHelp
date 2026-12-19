@@ -3,121 +3,38 @@ import base64
 import ctypes
 import json
 import os
-import shutil
 import socket
 import sys
 import time
 import webbrowser
 from ctypes import wintypes
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 import websockets
 
+from sessions import Sessions
+
 sys.stdout.reconfigure(encoding="utf-8")
 
-BASE_URL = os.environ.get("SCREENPILOT_URL", "ws://localhost:8000")
+BASE_URL = os.environ.get("ANYHELP_URL", "ws://localhost:8000")
 HTTP_URL = BASE_URL.replace("ws", "http", 1)  # ws -> http, wss -> https
-WEB_URL = os.environ.get("SCREENPILOT_WEB_URL", "http://localhost:3000").rstrip("/")
-DEVICE_FILE = Path.home() / ".screenpilot" / "device.json"
+WEB_URL = os.environ.get("ANYHELP_WEB_URL", "http://localhost:3000").rstrip("/")
+DEVICE_FILE = Path.home() / ".anyhelp" / "device.json"
 HEARTBEAT_SECONDS = 10
-USER_AGENT = "ScreenPilotAgent/1.0"
+USER_AGENT = "AnyHelpAgent/1.0"
 CRED_VERSION = 1
 
-# SECURITY: agents may only run inside these folders.
-# The phone sends a project NAME, never a raw path.
-ALLOWED_PROJECTS = {
-    "sandbox": r"C:\sandbox\test1",
-}
-
-running_tasks = set()
-
-
-async def run_task(ws, msg):
-    task_id = msg["task_id"]
-    prompt = msg.get("prompt", "")
-    folder = ALLOWED_PROJECTS.get(msg.get("project"))
-
-    async def send(payload):
-        await ws.send(json.dumps(payload))
-
-    if folder is None:
-        await send({"type": "task.finished", "task_id": task_id,
-                    "status": "failed", "error": "Project not allowed"})
-        return
-
-    exe = shutil.which("opencode")
-    if exe is None:
-        await send({"type": "task.finished", "task_id": task_id,
-                    "status": "failed", "error": "opencode not found"})
-        return
-
-    await send({"type": "task.status", "task_id": task_id, "status": "running"})
-
-    proc = await asyncio.create_subprocess_exec(
-        exe, "run", "--format", "json", prompt,
-        cwd=folder,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        limit=10 * 1024 * 1024,  # allow long JSON lines
-    )
-
-    start = time.time()
-    session_id = None
-    tokens = 0
-    cost = 0.0
-
-    async for raw in proc.stdout:
-        line = raw.decode("utf-8", errors="replace").strip()
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-
-        session_id = event.get("sessionID", session_id)
-        kind = event.get("type")
-        part = event.get("part", {})
-
-        if kind == "tool_use":
-            state = part.get("state", {})
-            await send({"type": "task.event", "task_id": task_id, "kind": "tool",
-                        "text": f"{part.get('tool')} -> {state.get('title')}"})
-        elif kind == "text":
-            await send({"type": "task.event", "task_id": task_id, "kind": "text",
-                        "text": part.get("text", "")})
-        elif kind == "step_finish":
-            tokens += part.get("tokens", {}).get("total", 0)
-            cost += part.get("cost", 0)
-
-    code = await proc.wait()
-    await send({
-        "type": "task.finished",
-        "task_id": task_id,
-        "status": "completed" if code == 0 else "failed",
-        "session_id": session_id,
-        "seconds": round(time.time() - start, 1),
-        "tokens": tokens,
-        "cost": cost,
-    })
-
-
-async def safe_run(ws, msg):
-    """Run one task; a crash or a dropped connection must never leave an unhandled task."""
-    try:
-        if "task_id" not in msg:
-            return
-        await run_task(ws, msg)
-    except websockets.ConnectionClosed:
-        print("Connection lost while a task was running.")
-    except Exception as e:
-        print("Task crashed:", e)
-        try:
-            await ws.send(json.dumps({"type": "task.finished", "task_id": msg.get("task_id"),
-                                      "status": "failed", "error": "Agent error"}))
-        except Exception:
-            pass
+def configured_projects():
+    projects = json.loads(os.environ.get("ANYHELP_PROJECTS", r'{"sandbox":"C:\\sandbox\\test1"}'))
+    if not isinstance(projects, dict) or not all(
+        isinstance(name, str) and isinstance(path, str) and Path(path).is_absolute()
+        for name, path in projects.items()
+    ):
+        raise ValueError("Configure project names and absolute paths in AnyHelp.")
+    return {name: str(Path(path).resolve()) for name, path in projects.items()
+            if Path(path).is_dir()}
 
 
 class _DATA_BLOB(ctypes.Structure):
@@ -236,14 +153,16 @@ def pair_with_request(name, *, graphical=False):
         show_qr(link)
     expires = int(time.time()) + data["expires_in"]
     try:
-        webbrowser.open(f"{WEB_URL}/pair-display#pair={code}&expires={expires}")
+        opened = webbrowser.open(f"{WEB_URL}/pair-display#pair={code}&expires={expires}")
     except OSError:
-        pass
+        opened = False
+    if graphical and not opened:
+        sys.exit("Could not open the pairing page. Set a default browser and restart AnyHelp.")
     if not graphical:
         print(f"\nPairing code: {code}")
         print(f"Or open: {link}")
     print("On your phone: scan the QR code, or go to Settings > Environments > Add environment and type the code.")
-    print(f"Waiting for approval ({data['expires_in'] // 60} minutes). Press Ctrl+C to cancel.\n")
+    print(f"Waiting for approval. Code expires in {data['expires_in']} seconds.")
     deadline = time.time() + data["expires_in"]
     while time.time() < deadline:
         time.sleep(2)
@@ -297,7 +216,10 @@ async def main():
     server_url = f"{BASE_URL}/ws/laptop/{device['device_id']}"
     auth = json.dumps({"type": "auth", "secret": device["secret"]})
 
+    sessions = Sessions(DEVICE_FILE.parent / "anyhelp", device["device_id"], configured_projects(),
+                        workspace_root=Path.home() / "AnyHelp")
     delay = 1
+    authenticated = False
     while True:
         try:
             async with websockets.connect(server_url) as ws:
@@ -306,8 +228,10 @@ async def main():
                 if reply.get("type") != "auth.ok":
                     print("Server rejected this computer. Pair again: python agent.py pair")
                     return
+                authenticated = True
+                sessions.socket = ws
                 connected_at = time.monotonic()
-                print("Connected to ScreenPilot. Waiting for tasks.")
+                print("Connected to AnyHelp. Waiting for tasks.")
                 beat = asyncio.create_task(heartbeat(ws))
                 try:
                     async for raw in ws:
@@ -315,11 +239,12 @@ async def main():
                             msg = json.loads(raw)
                         except ValueError:
                             continue
-                        if msg.get("type") == "task.start":
-                            t = asyncio.create_task(safe_run(ws, msg))
-                            running_tasks.add(t)
-                            t.add_done_callback(running_tasks.discard)
+                        if isinstance(msg, dict):
+                            if msg.get("type") == "task.start":
+                                msg["review"] = True
+                            await sessions.handle(msg)
                 finally:
+                    sessions.socket = None
                     beat.cancel()
                     await asyncio.gather(beat, return_exceptions=True)
                     if time.monotonic() - connected_at >= 30:
@@ -328,8 +253,8 @@ async def main():
         except websockets.ConnectionClosed as e:
             code = getattr(getattr(e, "rcvd", None), "code", None)
             if code in (1008, 4001):
-                print(f"Connection ended permanently (code {code}). If revoked, restart ScreenPilot with -PairAgain.")
-                return
+                print(f"Connection ended permanently (code {code}).")
+                return code == 1008 and not authenticated
             print(f"Disconnected ({e}).")
         except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
             print(f"Disconnected ({type(e).__name__}: {e}).")
@@ -340,6 +265,11 @@ async def main():
 
 
 if __name__ == "__main__":
+    address = urlsplit(BASE_URL)
+    if address.scheme != "wss" and (
+        address.scheme != "ws" or address.hostname not in {"localhost", "127.0.0.1", "::1"}
+    ):
+        sys.exit("Use wss:// for a remote AnyHelp server.")
     if len(sys.argv) > 1 and sys.argv[1] == "pair":
         try:
             pair()
@@ -347,8 +277,12 @@ if __name__ == "__main__":
             print("\nCancelled.")
     else:
         try:
-            if "--repair" in sys.argv or ("--auto" in sys.argv and not load_device()):
+            automatic = "--auto" in sys.argv
+            if "--repair" in sys.argv or (automatic and not load_device()):
                 pair_with_request(socket.gethostname(), graphical=True)
-            asyncio.run(main())
+                asyncio.run(main())
+            elif asyncio.run(main()) and automatic:
+                pair_with_request(socket.gethostname(), graphical=True)
+                asyncio.run(main())
         except KeyboardInterrupt:
             print("\nStopped.")

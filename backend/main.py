@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
-app = FastAPI(title="ScreenPilot Backend")
+app = FastAPI(title="AnyHelp Backend")
 
 # The web client runs on its own origin (Next.js). Allow only these origins.
 ALLOWED_ORIGINS = [
@@ -32,7 +32,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "ngrok-skip-browser-warning"],
     max_age=600,
 )
 
@@ -50,10 +50,12 @@ HEARTBEAT_TIMEOUT = 30  # seconds of silence before a connection counts as dead
 pairing_codes = {}
 claim_failures = []  # timestamps of recent wrong codes
 
+device_lifecycle_lock = asyncio.Lock()
+
 # One "room" per laptop: rooms[device_id] = {"laptop": ws or None, "phones": {ws, ...}}
 rooms = {}
 
-BACKEND_UA = "ScreenPilotBackend/1.0"  # Supabase blocks secret keys behind browser-like User-Agents
+BACKEND_UA = "AnyHelpBackend/1.0"  # Supabase blocks secret keys behind browser-like User-Agents
 SUPABASE_JWT_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else ""
 SUPABASE_JWKS_URL = f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else ""
 JWT_AUDIENCE = "authenticated"
@@ -166,15 +168,21 @@ async def verify_jwt_claims(token: str):
         return None
     try:
         public_key = jwt.PyJWK(match).key
-        return jwt.decode(
+        claims = jwt.decode(
             token,
             public_key,
             algorithms=["ES256", "RS256"],
             audience=JWT_AUDIENCE,
             issuer=SUPABASE_JWT_ISSUER,
+            leeway=5,
             options={"require": ["exp", "sub"]},
         )
-    except jwt.PyJWTError:
+        # Allow slight issuer clock skew only for iat. Keep exp and nbf strict.
+        now = time.time()
+        if int(claims["exp"]) <= now or int(claims.get("nbf", 0)) > now:
+            return None
+        return claims
+    except (jwt.PyJWTError, TypeError, ValueError, OverflowError):
         return None
 
 
@@ -282,7 +290,7 @@ def health():
 
 @app.get("/")
 def home():
-    return RedirectResponse(os.environ.get("SCREENPILOT_WEB_URL", "http://localhost:3000"))
+    return RedirectResponse(os.environ.get("ANYHELP_WEB_URL", "http://localhost:3000"))
 
 
 # Legacy pairing (audited, kept so existing clients keep working).
@@ -488,25 +496,26 @@ async def delete_device(device_id: str, authorization: str = Header("")):
         raise HTTPException(status_code=400, detail="Bad device id")
     if not (SUPABASE_URL and SUPABASE_SECRET_KEY):
         raise HTTPException(status_code=500, detail="Server not configured")
-    try:
-        async with http_client() as client:
-            r = await client.delete(
-                f"{SUPABASE_URL}/rest/v1/devices",
-                headers={"apikey": SUPABASE_SECRET_KEY, "Prefer": "return=representation"},
-                params={"id": f"eq.{device_id}", "user_id": f"eq.{user['id']}"},
-            )
-    except httpx.HTTPError:
-        raise HTTPException(status_code=502, detail="Database unreachable")
-    if r.status_code != 200:
-        raise HTTPException(status_code=502, detail="Could not remove device")
-    if not r.json():
-        raise HTTPException(status_code=404, detail="Device not found")
-    room = rooms.get(device_id)
-    if room:
-        for phone in list(room["phones"]):
-            await reject(phone)
-        if room["laptop"] is not None:
-            await reject(room["laptop"])
+    async with device_lifecycle_lock:
+        try:
+            async with http_client() as client:
+                r = await client.delete(
+                    f"{SUPABASE_URL}/rest/v1/devices",
+                    headers={"apikey": SUPABASE_SECRET_KEY, "Prefer": "return=representation"},
+                    params={"id": f"eq.{device_id}", "user_id": f"eq.{user['id']}"},
+                )
+        except httpx.HTTPError:
+            raise HTTPException(status_code=502, detail="Database unreachable")
+        if r.status_code != 200:
+            raise HTTPException(status_code=502, detail="Could not remove device")
+        if not r.json():
+            raise HTTPException(status_code=404, detail="Device not found")
+        room = rooms.get(device_id)
+        if room:
+            for phone in list(room["phones"]):
+                await reject(phone)
+            if room["laptop"] is not None:
+                await reject(room["laptop"])
     return {"deleted": True}
 
 
@@ -528,25 +537,27 @@ async def laptop_socket(ws: WebSocket, device_id: str):
     ):
         await reject(ws)
         return
-    try:
-        authorized = await device_secret_ok(device_id, str(first.get("secret", "")))
-    except HTTPException:
-        await reject(ws, 1013)
-        return
-    if not authorized:
-        await reject(ws)
-        return
+    async with device_lifecycle_lock:
+        try:
+            authorized = await device_secret_ok(device_id, str(first.get("secret", "")))
+        except HTTPException:
+            await reject(ws, 1013)
+            return
+        if not authorized:
+            await reject(ws)
+            return
 
-    room = get_room(device_id)
-    previous = room["laptop"]
-    room["laptop"] = ws
-    if previous is not None:
-        await reject(previous, 4001)
-    await ws.send_json({"type": "auth.ok"})
-    await touch_device(device_id)
-    await send_to_phones(room, {"type": "device.status", "device_id": device_id, "online": True})
+        room = get_room(device_id)
+        previous = room["laptop"]
+        room["laptop"] = ws
     try:
-        while True:
+        if previous is not None:
+            await reject(previous, 4001)
+        await ws.send_json({"type": "auth.ok"})
+        await touch_device(device_id)
+        if room["laptop"] is ws:
+            await send_to_phones(room, {"type": "device.status", "device_id": device_id, "online": True})
+        while room["laptop"] is ws:
             # The agent pings every 10 s. 30 s of silence means the laptop is gone.
             message = await asyncio.wait_for(ws.receive_json(), timeout=HEARTBEAT_TIMEOUT)
             if isinstance(message, dict):
@@ -580,12 +591,13 @@ async def phone_socket(ws: WebSocket, device_id: str):
     user = None
     if device_id and isinstance(first, dict) and first.get("type") == "auth":
         user = await get_allowed_user(str(first.get("jwt", "")))
-    if not user or not await device_owned_by(device_id, user["id"]):
-        await reject(ws)
-        return
+    async with device_lifecycle_lock:
+        if not user or not await device_owned_by(device_id, user["id"]):
+            await reject(ws)
+            return
 
-    room = get_room(device_id)
-    room["phones"].add(ws)
+        room = get_room(device_id)
+        room["phones"].add(ws)
     try:
         # Tell the phone straight away whether the laptop is online
         await ws.send_json({
@@ -598,6 +610,10 @@ async def phone_socket(ws: WebSocket, device_id: str):
             if not isinstance(message, dict):
                 continue
             if message.get("type") == "ping":
+                ping_user = await get_allowed_user(str(message.get("jwt", "")))
+                if not ping_user or not await device_owned_by(device_id, ping_user["id"]):
+                    await reject(ws, 1008)
+                    return
                 await ws.send_json({"type": "pong"})  # tells the page the server is alive
                 continue
             laptop = room["laptop"]
