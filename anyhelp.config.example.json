@@ -1,0 +1,18 @@
+{
+  "webPort": 3000,
+  "apiPort": 8000,
+  "manageNgrok": false,
+  "additionalWebOrigin": "",
+  "webUrl": "",
+  "apiUrl": "",
+  "supabaseUrl": "https://YOUR-PROJECT.supabase.co",
+  "supabasePublishableKey": "",
+  "supabaseSecretKey": "",
+  "allowedEmails": "",
+  "projects": {
+    "sandbox": "C:\\sandbox\\test1",
+    "test2": "C:\\sandbox\\test2"
+  },
+  "existingSessions": [],
+  "hostedFrontend": false
+}

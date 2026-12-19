@@ -22,9 +22,10 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# ScreenPilot runtime configuration, process state and local logs
-screenpilot.config.json
+# Runtime process state and local logs
+.anyhelp-run/
 .screenpilot-run/
+
 
 # Additional security exclusions
 .env.*
@@ -36,3 +37,8 @@ screenpilot.config.json
 *.log
 credentials.json
 device_credentials.json
+
+# Local configuration
+anyhelp.config.json
+screenpilot.config.json
+
