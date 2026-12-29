@@ -17,6 +17,12 @@ import { approvePairing, listDevices, deleteDevice } from "@/lib/api";
 import { DeviceSocket } from "@/lib/deviceSocket";
 import type { Device } from "@/lib/types";
 
+type AgentCheck = {
+  key:string; request:string; pending:boolean; error?:string;
+  requirements?:string[];
+  choices?:{id:string; name:string; model:string; tools:string[]; control:string; access:string}[];
+  excluded?:{id:string; name:string; reason:string}[];
+};
 type Provider = {
   models?: string[];
   id: string;
@@ -33,6 +39,7 @@ type Conversation = {
   provider: string;
   project: string;
   status: string;
+  access?: "chat"|"read"|"create"|"development"|"advanced";
   can_continue: boolean;
   steerable?: boolean;
   action?: {ticket:string;detail:string;reason?:string;cwd:string};
@@ -42,10 +49,11 @@ type Conversation = {
   updated?: number;
   seconds?: number;
   model?: string;
+  workflow?: {status:string; steps:{id:string;text:string;state:string;reason?:string}[]};
   queue_paused?: boolean;
   queue?: { task_id: string; prompt: string }[];
 };
-type Entry = Partial<Run> & { role: string; text: string };
+type Entry = Partial<Run> & { task_id?:string; observed?:{files:string[];partial:boolean}; report_advice?:string; diagnostics?:string[]; exit_code?:number|null; role: string; text: string };
 
 type View = "Workspace" | "Environments" | "Activity" | "Account";
 function pairingValue(value: string) {
@@ -78,6 +86,9 @@ export default function Home() {
     [project, setProject] = useState("");
   const [logs, log] = useState<string[]>([]),
     [online, status] = useState(false);
+  const [fileModes,setFileModes] = useState<Record<string,string>>({});
+  const [agentCheck,setAgentCheck] = useState<AgentCheck|null>(null);
+  const checkId = useRef("");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [projects, setProjects] = useState<string[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -142,13 +153,42 @@ export default function Home() {
   const conversation = conversations.find((item) => item.id === conversationId);
   const [switches, setSwitches] = useState<Record<string,string>>({});
   const [modes, setModes] = useState<Record<string,string>>({});
+  const [planReview, setPlanReview] = useState<{
+    key:string; request:string; instruction:string; text:string; clarify:boolean; ready:boolean; supportsSteps?:boolean; stepwise?:boolean
+  } | null>(null);
+  const [diagnostic, setDiagnostic] = useState<Record<string,string>>({});
   const threadKey = id + "/" + conversationId;
 
+  const accessLevels = ["chat","read","create","development","advanced"];
+  const ceiling = accessLevels.indexOf(conversation?.access ?? "advanced");
+  const access = accessLevels[Math.min(ceiling,accessLevels.indexOf(fileModes[threadKey] ?? conversation?.access ?? "read"))];
   const agentId = conversation ? switches[threadKey] ?? conversation.provider : provider;
   const permission = modes[threadKey] === "tools" && !["opencode","kilo"].includes(agentId) ? "ask" : modes[threadKey] ?? "ask";
   const modelKey = JSON.stringify([id, conversationId, agentId]);
   const model = modelChoices[modelKey] ?? (agentId === conversation?.provider ? conversation?.model : "") ?? "";
   const models = providers.find((agent) => agent.id === agentId)?.models ?? [];
+  const planKey = JSON.stringify([threadKey, conversation?.project || project, agentId, model]);
+  const hasImage = attachment?.key === threadKey;
+  const checkKey = JSON.stringify([planKey,permission,prompt,hasImage]);
+  const suggestion = agentCheck?.key === checkKey ? agentCheck : null;
+  useEffect(()=>{
+    if (!agentCheck?.pending) return;
+    const timer=setTimeout(()=>{
+      if (checkId.current !== agentCheck.request) return;
+      checkId.current="";
+      setAgentCheck({...agentCheck,pending:false,error:"Check timed out. Reconnect or choose manually."});
+    },45000);
+    return ()=>clearTimeout(timer);
+  },[agentCheck]);
+  const reviewPlan = planReview?.key === planKey && planReview.instruction === prompt ? planReview : null;
+  useEffect(() => {
+    if (!planReview || planReview.ready) return;
+    const timer = window.setTimeout(() => {
+      setPlanReview(null);
+      fail("Planning timed out. Reconnect and retry.");
+    }, 100000);
+    return () => window.clearTimeout(timer);
+  }, [planReview]);
   const messages = sessionHistory[conversationId];
   useEffect(() => {
     const el = transcript.current;
@@ -261,11 +301,34 @@ export default function Home() {
         if (s !== "live") {
           status(false);
           pending.current = "";
+          checkId.current=""; setAgentCheck(null);
         }
         record(s);
       },
       onError: record,
       onMessage: (m) => {
+        if (m.type==="agent.result") {
+          if (!checkId.current || m.request_id!==checkId.current) return;
+          checkId.current="";
+          if (Array.isArray(m.providers)) setProviders(m.providers as Provider[]);
+          setAgentCheck(old=>old?.request===m.request_id && old ? {
+            ...old,pending:false,error:m.error ? String(m.error) : undefined,
+            requirements:m.requirements as string[],choices:m.choices as AgentCheck["choices"],
+            excluded:m.excluded as AgentCheck["excluded"]
+          } : old);
+          return;
+        }
+        if (m.type === "plan.result") {
+          setPlanReview(old => old?.request === m.request_id && old ? {
+            ...old, supportsSteps:m.supports_steps===true, text: String(m.error || m.text), clarify: Boolean(m.error || m.clarify), ready:true
+          } : old);
+          return;
+        }
+        if (m.type === "task.diagnostic") {
+          setDiagnostic(old => ({...old, [String(m.session_id)]: String(m.text)}));
+          return;
+        }
+
         if (m.type === "project.created" && projectRequest.current && m.request_id === projectRequest.current) {
           projectRequest.current = "";
           if (typeof m.name !== "string") {
@@ -341,11 +404,17 @@ export default function Home() {
               : [...(old[key] ?? []), entry],
           }));
         } else if (
-          m.type === "task.finished" &&
-          m.task_id === pending.current
+          m.type === "task.finished"
         ) {
-          pending.current = "";
-          fail(String(m.error ?? m.status));
+          if (typeof m.session_id === "string") {
+            ws.send({type:"session.get",session_id:m.session_id});
+            const finishedId = m.session_id;
+            setDiagnostic(old => ({...old, [finishedId]:""}));
+          }
+          if (m.task_id === pending.current) {
+            pending.current = "";
+            fail(String(m.error ?? m.status));
+          }
         }
 
       },
@@ -619,25 +688,50 @@ export default function Home() {
                     }}>{entry.text}</Markdown> : entry.text}
                     {entry.seconds != null && <> · {duration(entry.seconds)}{entry.tokens != null && " · "+entry.tokens.toLocaleString()+" tokens"}{entry.cost != null && " · "+usd(entry.cost)}</>}
                   </div>
+                  {entry.role === "status" && entry.status && <details className="runReport">
+                    <summary>Execution report &middot; {entry.status}</summary>
+                    {entry.exit_code != null && <p>Provider exit code {entry.exit_code}</p>}
+                    {entry.diagnostics?.map(d => <p key={d}>{d}</p>)}
+                    {entry.report_advice && <p>
+                      <strong>Suggested next step</strong> {entry.report_advice}
+                    </p>}
+                    {entry.observed && <>
+                      <strong>Source changes observed during this task</strong>
+                      {entry.observed?.files.map(file => <p key={file}>{file}</p>)}
+                      {!entry.observed?.files.length && <p>No changes detected in scanned files.</p>}
+                      <small>{entry.observed?.partial ? "Partial scan. " : ""}Selected source files only.</small>
+                    </>}
+                    {!entry.diagnostics?.some(d=>d.startsWith("Test output:")) &&
+                      <p>Test results unavailable</p>}
+                  </details>}
                   {entry.role !== "status" && (
                     <button className="copy" onClick={() => navigator.clipboard.writeText(entry.text)}>Copy</button>
                   )}
                 </div>
               ))}
+              {conversation?.status === "running" && diagnostic[conversation.id] &&
+                <p role="status">{diagnostic[conversation.id]}</p>}
               {conversation?.action && <div className="approval">
                 <b>{conversation.provider} requests permission</b>
+                {conversation.action.reason==="read_file" && <p>Approval shares the requested file with Kilo Gateway.</p>}
                 <p>{conversation.action.cwd}</p>
                 <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{conversation.action.detail}</pre>
-                <p>{conversation.action.reason}</p>
+                <p>{conversation.action.reason}</p>{["test_js","check_js","run_js","run_python","pytest","npm_test"].includes(conversation.action.reason ?? "") && <small>Test output is shared with Kilo.</small>}
                 <div className="actions">{[true,false].map(approve=><button key={String(approve)} disabled={!online}
                   onClick={()=>socket.current?.send({type:"action.review",session_id:conversation.id,ticket:conversation.action?.ticket,approve})}>
                   {approve?"Approve once":"Reject"}</button>)}</div>
               </div>}
+              {conversation?.workflow && <details className="runReport" open={conversation.workflow.status==="ready" || conversation.workflow.status==="running"}>
+                <summary>Plan ? {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
+                <ol>{conversation.workflow.steps.map(s=><li key={s.id}><b>{s.state}</b> ? {s.text} {s.reason}</li>)}</ol>
+                <small>Completion reflects the agent turn. Check the execution report before approving the next step.</small>
+              </details>}
               {conversation?.review && (
                 <div className="approval">
                   <p>Run with {conversation.review.switch_to || conversation.provider} in {conversation.project}?</p>
                   {conversation.review.switch_to && conversation.review.switch_to !== conversation.provider && <p>Switching shares up to 6,000 recent chat characters with this provider.</p>}
                   {conversation.review.permission === "trust" && <p>Approve future trusted prompts in this thread for this agent and model until the laptop agent restarts or you send in another mode.</p>}
+                  <p>Thread file access &middot; {conversation.access ?? "read"} &middot; No shell</p>
                   <p>{conversation.review.prompt}</p>
                   <div className="actions">
                     <button className="yes" disabled={!online} onClick={() => socket.current?.send({
@@ -682,7 +776,8 @@ export default function Home() {
                   go("Environments");
                   return;
                 }
-                if (pending.current) return;
+                if (pending.current || (reviewPlan && (!reviewPlan.ready || reviewPlan.clarify || !reviewPlan.text.trim()))) return;
+                const instruction = reviewPlan ? prompt + "\n\nApproved plan:\n" + reviewPlan.text : prompt;
                 const taskId = crypto.randomUUID();
                 if (
                   online &&
@@ -693,14 +788,17 @@ export default function Home() {
                     image:attachment?.key===threadKey?attachment.url:undefined,
                     task_id: taskId,
                     model,
-                    review: true, permission, switch_to: agentId,
+                    review: true, permission, access, switch_to: agentId,
                     session_id: conversation?.id,
                     provider,
-                    prompt,
+                    prompt: reviewPlan?.stepwise ? undefined : instruction,
+                    step_request: reviewPlan?.stepwise ? prompt : undefined,
+                    step_plan: reviewPlan?.stepwise ? reviewPlan.text : undefined,
                     project: conversation?.project || project || "No project",
                   })
                 ) {
                   sessionStorage.removeItem("anyhelp.draft." + id + "." + conversationId);
+                  setPlanReview(null);
                   pending.current = taskId;
                 }
               }}
@@ -728,6 +826,39 @@ export default function Home() {
                     const next=prompt.slice(0,prompt.lastIndexOf("@"))+JSON.stringify(n)+" ";
                     write(next);sessionStorage.setItem("anyhelp.draft."+id+"."+conversationId,next);
                   }}>{n}</button>)}
+              </div>}
+              {reviewPlan ? <section className="planReview">
+                <strong>{!reviewPlan.ready ? "Preparing plan..." : reviewPlan.clarify ? "Clarification needed" : "Review plan"}</strong>
+                {reviewPlan.ready && <textarea aria-label="Edit plan" value={reviewPlan.text}
+                  onChange={e=>setPlanReview({...reviewPlan,text:e.target.value})}/>}
+                {reviewPlan.ready && reviewPlan.supportsSteps && !reviewPlan.clarify && <label>
+                  <input type="checkbox" checked={!!reviewPlan.stepwise}
+                    onChange={e=>setPlanReview({...reviewPlan,stepwise:e.target.checked})}/>
+                  Review and run each step separately
+                </label>}
+                <div className="draftActions">
+                  <button type="button" onClick={()=>setPlanReview(null)}>Back to request</button>
+                  {reviewPlan.ready && (reviewPlan.clarify ?
+                    <button type="button" onClick={()=>{
+                      const next = prompt + "\nClarification: ";
+                      write(next);
+                      sessionStorage.setItem("anyhelp.draft."+id+"."+conversationId,next);
+                      setPlanReview(null);
+                    }}>Add details</button> :
+                    <button type="submit" disabled={!reviewPlan.text.trim() || !online || !agentId || !!pending.current}>
+                      {reviewPlan.stepwise ? "Review first step" : "Approve and send"}
+                    </button>)}
+                </div>
+              </section> : prompt.trim() && <div className="draftActions">
+                <button type="button" disabled={!online || !!attachment || conversation?.status==="running"}
+                  onClick={()=>{
+                    const request = crypto.randomUUID();
+                    if (socket.current?.send({type:"plan.request",request_id:request,prompt,access,
+                      project:conversation?.project || project || "No project",session_id:conversation?.id})) {
+                      setPlanReview({key:planKey,request,instruction:prompt,text:"",ready:false,clarify:false});
+                    } else fail("Reconnect to plan this task.");
+                  }}>Plan with Codex</button>
+                <small>Shares recent messages, project filenames and framework hints with Codex</small>
               </div>}
               <textarea
                 aria-label="Task prompt"
@@ -770,7 +901,7 @@ export default function Home() {
                 <button
                   className={"send " + (conversation?.status === "running" ? "stop" : "")}
                   aria-label="Send task"
-                  disabled={
+                  disabled={!!reviewPlan || (
                     !!selected &&
                     (!online ||
                       !prompt.trim() ||
@@ -780,7 +911,7 @@ export default function Home() {
                           (!conversation.can_continue && !["failed","cancelled","interrupted"].includes(conversation.status)) ||
                           !providers.some((agent) => agent.id === agentId && agent.available)
                         : !provider))
-                  }
+                  )}
                 >
                   {conversation?.status === "running" ? <Plus size={18} /> : <ArrowUp size={18} />}
                 </button>
@@ -960,24 +1091,63 @@ export default function Home() {
             }}><Folder size={16} />{name}{name === (conversation?.project ?? project) && <Check size={16} />}</button>)}
             {!projects.length && <p>No projects available. Check the laptop connection.</p>}
           </>}
+          {(picker==="Agent" || picker==="Model") && !conversation?.review &&
+            conversation?.status!=="running" && <div className="agentCheck">
+            <button type="button" disabled={!online || !prompt.trim() || !!agentCheck?.pending}
+              onClick={()=>{
+                const request=crypto.randomUUID();
+                checkId.current=request;
+                const sent=socket.current?.send({type:"agent.recommend",request_id:request,
+                  session_id:conversation?.id,prompt,mode:permission,selected:agentId,model,image:hasImage});
+                setAgentCheck({key:checkKey,request,pending:!!sent,error:sent?undefined:"Reconnect your laptop."});
+              }}>{agentCheck?.pending?"Checking laptop?":suggestion?"Check again":"Recommend an agent"}</button>
+            <small role="status">{suggestion?.error || (!prompt.trim()?"Write a task first.":!suggestion?.choices?
+              "Checks access on the laptop. No task runs.":suggestion.choices.length?
+              "Matched ? "+suggestion.requirements?.join(" ? "):"No verified match for this permission mode.")}</small>
+            {suggestion?.choices?.map((a,i)=><button key={a.id} type="button" disabled={!online}
+              onClick={()=>{
+                if(conversation) setSwitches(prev=>({...prev,[threadKey]:a.id}));
+                else setProvider(a.id);
+                setModelChoices(prev=>({...prev,[JSON.stringify([id,conversationId,a.id])]:a.id==="gateway"?"":a.model}));
+                setAgentCheck(null); pick("Model");
+              }}>
+              <strong>{i===0?"Recommended":"Alternative"} &middot; {a.name}</strong>
+              <span>{a.model || "Provider default"}</span>
+              <small>{a.access} &middot; {a.control}</small>
+              <small>{a.tools.join(" / ") || "Chat only"}</small>
+            </button>)}
+            {!!suggestion?.excluded?.length && <details><summary>Excluded agents ({suggestion.excluded.length})</summary>
+              {suggestion.excluded.map(a=><p key={a.id}>{a.name} &middot; {a.reason}</p>)}</details>}
+            {suggestion?.choices && <small>Access checks cannot guarantee quota or model permissions. Tap to select, then review before sending.</small>}
+          </div>}
           {picker === "Agent" && providers.map((a) => <button key={a.id} disabled={!a.available}
             onClick={() => { if (conversation) setSwitches(prev => ({...prev,[threadKey]:a.id})); else setProvider(a.id); pick("Model"); }}>
             {a.name}{a.available ? <ChevronRight size={16} /> : <small>{a.reason}</small>}
           </button>)}
           {picker === "Model" && <>
-            <label>Permissions <select value={permission} onChange={e => setModes({...modes,[threadKey]:e.target.value})}>
+            {["gateway","kilo"].includes(agentId) && <>
+              <label>Project access <select value={access} onChange={e=>setFileModes({...fileModes,[threadKey]:e.target.value})}>
+                <option value="chat">Chat only</option>
+                {ceiling>=1 && <option value="read">Read files</option>}
+                {ceiling>=2 && <option value="create">Read and create files</option>}
+                {ceiling>=3 && <option value="development">Development ? edit and test</option>}
+                {ceiling>=4 && <option value="advanced">Advanced ? also check syntax</option>}
+              </select></label>
+              <small>Each operation needs approval. Development runs Python, JavaScript, pytest and npm test in offline Docker using approved root files. Reading shares the file with Kilo. Sending locks in this limit for the thread. Start a new thread for broader access.</small>
+            </>}
+            {agentId==="kilo" ? <small>Kilo Auto Free uses the installed CLI. Each task and operation requires approval. Only root text files are supported.</small> : <><label>Permissions <select value={permission} onChange={e => setModes({...modes,[threadKey]:e.target.value})}>
               {["opencode","kilo"].includes(agentId)&&<option value="tools">Review tools</option>}<option value="ask">Ask every time</option><option value="smart">Smart approval</option><option value="trust">Trust this session</option>
             </select></label>
-            <small>{permission === "tools" ? "Review permission requests from OpenCode or Kilo. Grants apply once." : permission === "trust" ? "Approve once for this thread, agent and model." : permission === "smart" ? "Codex starts read-only and asks for elevated actions. Common OpenCode questions run without tools. Other agents require prompt approval." : "Review each prompt before it runs."}</small>
+            <small>{permission === "tools" ? "Review permission requests from OpenCode or Kilo. Grants apply once." : permission === "trust" ? "Approve once for this thread, agent and model." : permission === "smart" ? "Codex starts read-only and asks for elevated actions. Common OpenCode questions run without tools. Other agents require prompt approval." : "Review each prompt before it runs."}</small></>}
             <button disabled={!!conversation?.review || conversation?.status === "running"} onClick={() => pick("Agent")}>
               {providers.find((a) => a.id === agentId)?.name}
               <small>Change agent</small>
             </button>
-            {agentId==="gateway" && <small>Kilo Auto free via Kilo Gateway. Each file operation requires approval. Only top-level text files are supported. No shell or overwrites.</small>}
+            {agentId==="gateway" && <small>Kilo Auto free via Kilo Gateway. Each file operation requires approval. Only top-level text files are supported. No host shell.</small>}
             {["", ...models].map((name) => <button key={name} disabled={!!conversation?.review} onClick={() => {
               setModelChoices((prev) => ({ ...prev, [modelKey]: name })); sheet.current?.close();
             }}>{name.replace(/^(opencode|kilo)\//, "") || (["kilo","gateway"].includes(agentId) ? "Kilo Auto (free)" : "Provider default")}{name === model && <Check size={16} />}</button>)}
-            <button disabled={agentId==="gateway" || !!conversation?.review} onClick={() => {
+            <button disabled={["gateway","kilo"].includes(agentId) || !!conversation?.review} onClick={() => {
               const value = window.prompt("Provider model ID", model)?.trim();
               if (!value) return;
               if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}$/.test(value)) return window.alert("Invalid model ID");
