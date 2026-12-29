@@ -1125,25 +1125,39 @@ export default function Home() {
             {a.name}{a.available ? <ChevronRight size={16} /> : <small>{a.reason}</small>}
           </button>)}
           {picker === "Model" && <>
-            {["gateway","kilo"].includes(agentId) && <>
-              <label>What can this thread do? <select aria-label="Project access" value={access} onChange={e=>setFileModes({...fileModes,[threadKey]:e.target.value})}>
-                <option value="chat">Chat only</option>
-                {ceiling>=1 && <option value="read">Read files</option>}
-                {ceiling>=2 && <option value="create">Read and create files</option>}
-                {ceiling>=3 && <option value="development">Edit files and run tests</option>}
-                {ceiling>=4 && <option value="advanced">Edit, test and check syntax</option>}
-              </select></label>
-              <small>Choose Edit files and run tests for coding tasks. AnyHelp asks before each file operation or test. Approved reads share file contents with Kilo. Start a new thread to increase access after sending.</small>
-            </>}
-            {!["gateway","kilo"].includes(agentId) && <><label>Permissions <select value={permission} onChange={e => setModes({...modes,[threadKey]:e.target.value})}>
-              {["opencode","kilo"].includes(agentId)&&<option value="tools">Review tools</option>}<option value="ask">Ask every time</option><option value="smart">Smart approval</option><option value="trust">Trust this session</option>
-            </select></label>
-            <small>{permission === "tools" ? "Review permission requests from OpenCode or Kilo. Grants apply once." : permission === "trust" ? "Approve once for this thread, agent and model." : permission === "smart" ? "Codex starts read-only and asks for elevated actions. Common OpenCode questions run without tools. Other agents require prompt approval." : "Review each prompt before it runs."}</small></>}
-            <button disabled={!!conversation?.review || conversation?.status === "running"} onClick={() => pick("Agent")}>
-              {providers.find((a) => a.id === agentId)?.name}
-              <small>Change agent</small>
-            </button>
-            {["gateway","kilo"].includes(agentId) && <small>Kilo Auto (free). Choose another agent above. For Codex planning, type a prompt in the chat and tap Plan with Codex.</small>}
+            <div className="modelSettings">
+              <button type="button" className="modelAgent" disabled={!!conversation?.review || conversation?.status === "running"} onClick={() => pick("Agent")}>
+                <span><small>Agent</small>{providers.find((provider) => provider.id === agentId)?.name ?? "Choose agent"}</span>
+                <span aria-hidden="true">?</span>
+              </button>
+              {!["gateway","kilo"].includes(agentId) && <label>Task approval <select value={permission}
+                onChange={event => setModes({ ...modes, [threadKey]: event.target.value })}>
+                <option value="ask">Ask every time</option>
+                <option value="smart">Smart approval</option>
+                <option value="trust">Trust this session</option>
+                {["opencode","kilo"].includes(agentId) && <option value="tools">Review tools</option>}
+              </select></label>}
+              {["gateway","kilo"].includes(agentId) && <>
+                <fieldset className="accessOptions">
+                  <legend>Project access</legend>
+                  {[
+                    ["chat", "Chat only", "Answer questions without opening files"],
+                    ["read", "Read files", "Inspect and explain project files"],
+                    ["create", "Create files", "Add files without replacing existing files"],
+                    ["development", "Edit files and run tests", "Python and JavaScript in isolated Docker"],
+                    ["advanced", "Edit, test and check syntax", "Development access with syntax checks"],
+                  ].slice(0, ceiling + 1).map(([value, title, detail]) =>
+                    <label key={value} className="accessOption">
+                      <input type="radio" name="project-access" value={value} checked={access === value}
+                        onChange={() => setFileModes({ ...fileModes, [threadKey]: value })} />
+                      <span>{title}<small>{detail}</small></span>
+                      {access === value && <Check size={16} aria-hidden="true" />}
+                    </label>
+                  )}
+                </fieldset>
+                <small className="accessNote">Each file or test action requires approval. Approved reads share file contents with Kilo.</small>
+              </>}
+            </div>
             {!["gateway","kilo"].includes(agentId) && ["", ...models].map((name) => <button key={name} disabled={!!conversation?.review} onClick={() => {
               setModelChoices((prev) => ({ ...prev, [modelKey]: name })); sheet.current?.close();
             }}>{name.replace(/^(opencode|kilo)\//, "") || (["kilo","gateway"].includes(agentId) ? "Kilo Auto (free)" : "Provider default")}{name === model && <Check size={16} />}</button>)}

@@ -659,3 +659,16 @@ dialog.pairPanel {box-sizing:border-box;width:min(460px,94vw);max-height:92dvh;o
 .agentCheck button:nth-of-type(2) {background:#4779ff14;border-color:#4779ff80}
 .agentCheck small,.agentCheck details {color:var(--muted);font-size:13px;line-height:1.45}
 .agentCheck button:disabled {opacity:.55}
+
+.modelSettings {display:grid; gap:14px; min-width:0;}
+.pickSheet .modelAgent {display:flex; justify-content:space-between; align-items:center; border:1px solid #7774; border-radius:14px; padding:10px 14px; text-align:left;}
+.modelAgent span:first-child,.accessOption span {display:grid; gap:3px;}
+.modelSettings small {color:var(--muted); font-size:12px; line-height:1.4;}
+.accessOptions {margin:0; padding:0; min-width:0; border:1px solid #7774; border-radius:14px; overflow:hidden;}
+.accessOptions legend {margin-inline-start:9px; padding:0 5px; font-size:13px; color:var(--muted);}
+.pickSheet .accessOption {display:grid; grid-template-columns:auto minmax(0,1fr) 18px; align-items:center; gap:10px; padding:9px 12px; min-height:48px; cursor:pointer;}
+.accessOption + .accessOption {border-top:1px solid #7773;}
+.accessOption:has(:checked) {background:#4779ff18;}
+.accessOption input {accent-color:#779aff;}
+.accessOption svg {color:#91afff;}
+.accessNote {padding:0 2px 5px;}
