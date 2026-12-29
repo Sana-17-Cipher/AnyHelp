@@ -139,5 +139,3 @@ if __name__=="__main__":
     else:
         model=PeftModel.from_pretrained(load(),adapter,local_files_only=True).eval()
         print(diagnose(model,Index(),json.load(sys.stdin))[-1] or "")
-
-

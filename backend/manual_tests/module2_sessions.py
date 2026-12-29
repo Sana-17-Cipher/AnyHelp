@@ -44,6 +44,7 @@ async def check_sessions():
         assert here != fresh
         prompt = {"type": "task.start", "project": "example", "task_id": "first", "prompt": "first"}
         with (
+            patch.object(sessions.policy, "allowed_provider",return_value=True),  # Python fixture only
             patch.object(sessions, "executable", return_value=[sys.executable]),
             patch.object(sessions, "arguments", side_effect=provider_arguments) as arguments,
         ):
@@ -105,7 +106,7 @@ async def check_sessions():
         assert len(restored.items) == count + 1
         assert list(restored.items.values())[-1]["native_id"] == "external-test"
         with patch.object(sessions, "executable", return_value=[sys.executable]):
-            await restored.handle({**prompt, "task_id": "hold", "review": True})
+            await restored.handle({**prompt, "provider":"gateway", "task_id": "hold", "review": True})
             held = list(restored.items.values())[-1]
             reopened = sessions.Sessions(root, device_id, projects)
             reopened.catalog = []

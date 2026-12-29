@@ -28,5 +28,3 @@ def evaluate(model, tok, rows):
         for r, choice in zip(chunk,scores.argmin(1).tolist()):
             results.append(dict(index=r["index"],expected=sentence(r),predicted=(FAIL,PASS)[choice]))
     return results
-
-
