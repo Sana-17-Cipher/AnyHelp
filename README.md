@@ -41,3 +41,10 @@ Import the web directory as the Next.js root on Vercel Hobby. Set NEXT_PUBLIC_AP
 Use the two sandbox folders only. Start the scheduled host, close the launcher, check localhost port 8000 /health and inspect .anyhelp-run/laptop-agent.log. Restart Windows and verify the same device connects after login. On Android with Tailscale active, select the laptop and sandbox, choose Codex, ask for the current directory and approve the task. Switch to mobile data while it runs, close and reopen the PWA, then confirm one user entry and one final status. Ask the agent to remember a random word without writing it, reopen the thread, verify recall, then try a separate thread. Queue another message, reject it at review, and check history. Repeat with test2. Cancel a long response and verify the child process ends. Use a disposable registration for revocation and confirm its old credential fails.
 
 See [the feature audit](docs/module-audit.md) for the test boundary.
+
+### Git deployments
+
+Connect the AnyHelp GitHub repository to the existing Vercel project. Set the
+Root Directory to web and the Production Branch to main. A production deployment
+must finish before the hosted link serves new controls. The laptop still runs
+the backend, approved tools and the local diagnosis model.
