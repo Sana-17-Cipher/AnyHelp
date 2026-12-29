@@ -3,6 +3,7 @@ import asyncio
 import json
 import time
 from uuid import uuid4
+from orchestration import permissions as policy
 
 
 async def turn(manager, proc, item, prompt, task_id, usage, image=None):
@@ -33,18 +34,7 @@ async def turn(manager, proc, item, prompt, task_id, usage, image=None):
                 await write({"id":key,"result":{"decision":"decline"}})
                 continue
             ticket = str(uuid4())
-            future = asyncio.get_running_loop().create_future()
-            manager.decisions[item["id"]] = (ticket,future)
-            item["action"] = dict(ticket=ticket,detail=str(label),reason=data.get("reason"),cwd=data.get("cwd") or cwd)
-            item["status"] = "waiting for approval"
-            await manager.snapshot()
-            try:
-                ok = await asyncio.wait_for(future,600)
-            except asyncio.TimeoutError:
-                ok = False
-            item.pop("action",None)
-            manager.decisions.pop(item["id"],None)
-            item["status"] = "running"
+            ok = await policy.request_once(manager,item,task_id,"codex_action",str(label),data.get("cwd") or cwd,ticket)
             item["history"].append(dict(role="status",text=("Approved: " if ok else "Declined: ")+str(label),task_id=task_id,at=time.time()))
             manager.save()
             await manager.snapshot()
@@ -98,6 +88,8 @@ async def turn(manager, proc, item, prompt, task_id, usage, image=None):
                 usage["tokens"] = count
         elif method == "item/completed":
             obj = data["item"]
+            if obj["type"] == "commandExecution":
+                await manager.observe(item, task_id, obj.get("aggregatedOutput"))
             if obj["type"] == "agentMessage":
                 text = obj["text"]
                 item["history"].append(dict(role="assistant",text=text,task_id=task_id,at=time.time()))
