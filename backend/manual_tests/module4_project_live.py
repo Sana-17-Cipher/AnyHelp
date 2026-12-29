@@ -17,7 +17,7 @@ async def check():
         m.catalog=[]
         m.send=AsyncMock()
         m.snapshot=AsyncMock()
-        await m.handle(dict(type="task.start",provider="gateway" if "--gateway" in sys.argv else "kilo",task_id="live",project="demo",access="development",
+        await m.handle(dict(type="task.start",provider="opencode" if "--opencode" in sys.argv else "gateway" if "--gateway" in sys.argv else "kilo",task_id="live",project="demo",access="development",
             review=True,prompt="First edit_file calc.py to contain def add(a,b): return a+b then create_file test_calc.py containing from calc import add and def test_add(): assert add(2,3)==5 on separate lines. Then call pytest with empty arguments. Report exit code."))
         item=next(iter(m.items.values()))
         key=item["id"]

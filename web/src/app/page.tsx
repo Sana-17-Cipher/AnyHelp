@@ -163,7 +163,7 @@ export default function Home() {
   const ceiling = accessLevels.indexOf(conversation?.access ?? "advanced");
   const access = accessLevels[Math.min(ceiling,accessLevels.indexOf(fileModes[threadKey] ?? conversation?.access ?? "read"))];
   const agentId = conversation ? switches[threadKey] ?? conversation.provider : provider;
-  const permission = agentId === "gateway" ? "ask" : modes[threadKey] === "tools" && !["opencode","kilo"].includes(agentId) ? "ask" : modes[threadKey] ?? "ask";
+  const permission = ["gateway","kilo","opencode"].includes(agentId) ? "ask" : modes[threadKey] === "tools" && !["opencode","kilo"].includes(agentId) ? "ask" : modes[threadKey] ?? "ask";
   const modelKey = JSON.stringify([id, conversationId, agentId]);
   const model = modelChoices[modelKey] ?? (agentId === conversation?.provider ? conversation?.model : "") ?? "";
   const models = providers.find((agent) => agent.id === agentId)?.models ?? [];
@@ -1130,14 +1130,14 @@ export default function Home() {
                 <span><small>Agent</small>{providers.find((provider) => provider.id === agentId)?.name ?? "Choose agent"}</span>
                 <span aria-hidden="true">?</span>
               </button>
-              {!["gateway","kilo"].includes(agentId) && <label>Task approval <select value={permission}
+              {!["gateway","kilo","opencode"].includes(agentId) && <label>Task approval <select value={permission}
                 onChange={event => setModes({ ...modes, [threadKey]: event.target.value })}>
                 <option value="ask">Ask every time</option>
                 <option value="smart">Smart approval</option>
                 <option value="trust">Trust this session</option>
                 {["opencode","kilo"].includes(agentId) && <option value="tools">Review tools</option>}
               </select></label>}
-              {["gateway","kilo"].includes(agentId) && <>
+              {["gateway","kilo","opencode"].includes(agentId) && <>
                 <fieldset className="accessOptions">
                   <legend>Project access</legend>
                   {[
@@ -1155,7 +1155,7 @@ export default function Home() {
                     </label>
                   )}
                 </fieldset>
-                <small className="accessNote">Each file or test action requires approval. Approved reads share file contents with Kilo.</small>
+                <small className="accessNote">Each file or test action requires approval. Approved reads share file contents with the selected provider.</small>
               </>}
             </div>
             {!["gateway","kilo"].includes(agentId) && ["", ...models].map((name) => <button key={name} disabled={!!conversation?.review} onClick={() => {

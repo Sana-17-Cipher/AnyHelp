@@ -51,6 +51,9 @@ class Session(unittest.IsolatedAsyncioTestCase):
         fixture=patch.object(sessions.policy,"allowed_provider",return_value=True)
         self.addCleanup(fixture.stop)
         fixture.start()  # fixture command uses only the local Python test double
+        broker = patch.object(sessions.policy, "brokered_provider",return_value=False)
+        self.addCleanup(broker.stop)
+        broker.start()
         for key,options in [("executable",dict(return_value=[sys.executable])),
                             ("arguments",dict(side_effect=provider_arguments))]:
             mock=patch.object(sessions,key,**options)

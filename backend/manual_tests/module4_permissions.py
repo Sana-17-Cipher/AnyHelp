@@ -76,7 +76,7 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
 
     async def test_alternate_providers(self):
         with patch("asyncio.create_subprocess_exec") as launch:
-            for provider in set(PROVIDERS)-{"gateway","kilo"}:
+            for provider in set(PROVIDERS)-{"gateway","kilo","opencode"}:
                 for permission in ("ask","trust","tools","smart"):
                     await self.m.handle(dict(type="task.start",project="demo",task_id=str(uuid4()),
                         permission=permission,review=False,provider=provider,prompt="read outside.txt"))

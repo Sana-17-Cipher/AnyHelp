@@ -23,8 +23,12 @@ class Denied(PermissionError):
     pass
 
 
+def brokered_provider(key):
+    return key in ("gateway", "kilo", "opencode")
+
+
 def allowed_provider(key):
-    return key in ("gateway","kilo")
+    return brokered_provider(key)
 
 
 def restrict(scope, previous, prompt):

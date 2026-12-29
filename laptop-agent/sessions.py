@@ -319,7 +319,7 @@ class Sessions:
 
     @staticmethod
     def execution_catalog(catalog):
-        return [dict(row,brokered=True,models=["kilo/kilo-auto/free"]) if row["id"]=="kilo" else row if policy.allowed_provider(row["id"]) else
+        return [dict(row,brokered=True,models=["kilo/kilo-auto/free"]) if row["id"]=="kilo" else dict(row,brokered=True,models=[m for m in row.get("models",[]) if m.startswith("openai/")]) if row["id"]=="opencode" else row if policy.allowed_provider(row["id"]) else
                 dict(row, available=False, reason=policy.BLOCK) for row in catalog]
 
     async def snapshot(self):
@@ -546,7 +546,7 @@ class Sessions:
             policy.audit(self,item,msg.get("task_id"),"policy","rejected")
             await self.send(dict(type="task.finished",task_id=msg.get("task_id"),status="failed",error=str(exc)))
             return
-        acp = provider != "kilo" and provider in registry.ACP and mode == "tools"
+        acp = provider not in ("kilo","opencode") and provider in registry.ACP and mode == "tools"
         if image is not None and (not (acp or (provider == "codex" and mode=="smart")) or not isinstance(image,str)
                 or len(image)>700000 or not re.fullmatch(r"data:image/(png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*",image)
                 or switching or (item and item["id"] in self.active)):
@@ -632,7 +632,7 @@ class Sessions:
             trusted.pop(item["id"], None)
         chat = not registry.policy(provider, mode, prompt, switching)[0]
         smart = mode == "smart" and provider == "codex"
-        if not approved and (provider=="kilo" or switching or (msg.get("review") is True and not chat and not smart and not acp
+        if not approved and ((provider != "gateway" and policy.brokered_provider(provider)) or switching or (msg.get("review") is True and not chat and not smart and not acp
                 and not (mode == "trust" and trusted.get(item["id"]) == scope))):
             item["review"] = {"prompt":prompt, "task_id":task_id, "model":model, "switch_to":provider, "permission":mode}
             item["status"] = "waiting for approval"
@@ -698,7 +698,7 @@ class Sessions:
                 before = await asyncio.to_thread(evidence.inspect, folder)
             if item["status"] == "cancelling":
                 raise asyncio.CancelledError
-            if provider in ("gateway","kilo"):
+            if policy.brokered_provider(provider):
                 self.started.add(item["id"])
                 if await kilo_gateway.turn(self,item,prompt,task_id,usage,command):
                     status = "completed"

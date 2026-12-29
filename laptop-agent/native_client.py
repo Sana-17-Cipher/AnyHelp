@@ -44,3 +44,41 @@ async def generate(command, model, prompt):
         if proc.returncode or any(e["type"] in ("error","tool_use") for e in events):
             raise ValueError("Kilo unavailable or attempted a native tool")
         return "".join(e["part"]["text"] for e in events if e["type"]=="text").strip()
+
+async def opencode_proposal(command, model, prompt):
+    """Use the signed-in provider without exposing the project to OpenCode."""
+    import re
+    model = model or "openai/gpt-6.2-sol"
+    if not re.fullmatch(r"openai/[a-zA-Z0-9][a-zA-Z0-9.-]{0,99}", model):
+        raise Denied("Select a signed-in OpenAI model")
+    with tempfile.TemporaryDirectory() as directory:
+        os_keys = ("SystemRoot", "WINDIR", "PATH", "COMSPEC", "PATHEXT", "USERPROFILE",
+                   "APPDATA", "LOCALAPPDATA", "HOME", "HOMEDRIVE", "HOMEPATH",
+                   "TEMP", "TMP", "PROGRAMDATA", "XDG_DATA_HOME")
+        env = {key: os.environ[key] for key in os_keys if key in os.environ}
+        env.update(
+            XDG_CONFIG_HOME=directory,
+            OPENCODE_DISABLE_PROJECT_CONFIG="true",
+            OPENCODE_DISABLE_AUTOUPDATE="true",
+            OPENCODE_DISABLE_CLAUDE_CODE="true",
+            OPENCODE_PERMISSION='{"*":"deny"}',
+            OPENCODE_CONFIG_CONTENT=json.dumps({
+                "enabled_providers": ["openai"],
+                "permission": {"*": "deny"},
+                "agent": {"anyhelp": {"mode": "primary", "permission": {"*": "deny"}}},
+            }),
+        )
+        proc = await asyncio.create_subprocess_exec(
+            *command, "run", "--pure", "--agent", "anyhelp", "--model", model,
+            "--format", "json", "--", prompt, cwd=directory, env=env,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            output, _ = await asyncio.wait_for(proc.communicate(), 60)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        events = [json.loads(line) for line in output.splitlines() if line.strip()]
+        if proc.returncode or any(event["type"] in ("error", "tool_use") for event in events):
+            raise Denied("OpenCode declined the request or attempted a native tool")
+        return "".join(event["part"]["text"] for event in events if event["type"] == "text").strip()

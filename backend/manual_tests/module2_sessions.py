@@ -45,6 +45,7 @@ async def check_sessions():
         prompt = {"type": "task.start", "project": "example", "task_id": "first", "prompt": "first"}
         with (
             patch.object(sessions.policy, "allowed_provider",return_value=True),  # Python fixture only
+            patch.object(sessions.policy, "brokered_provider",side_effect=lambda key: key == "gateway"),
             patch.object(sessions, "executable", return_value=[sys.executable]),
             patch.object(sessions, "arguments", side_effect=provider_arguments) as arguments,
         ):
