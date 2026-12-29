@@ -163,7 +163,7 @@ export default function Home() {
   const ceiling = accessLevels.indexOf(conversation?.access ?? "advanced");
   const access = accessLevels[Math.min(ceiling,accessLevels.indexOf(fileModes[threadKey] ?? conversation?.access ?? "read"))];
   const agentId = conversation ? switches[threadKey] ?? conversation.provider : provider;
-  const permission = modes[threadKey] === "tools" && !["opencode","kilo"].includes(agentId) ? "ask" : modes[threadKey] ?? "ask";
+  const permission = agentId === "gateway" ? "ask" : modes[threadKey] === "tools" && !["opencode","kilo"].includes(agentId) ? "ask" : modes[threadKey] ?? "ask";
   const modelKey = JSON.stringify([id, conversationId, agentId]);
   const model = modelChoices[modelKey] ?? (agentId === conversation?.provider ? conversation?.model : "") ?? "";
   const models = providers.find((agent) => agent.id === agentId)?.models ?? [];
@@ -1091,7 +1091,7 @@ export default function Home() {
             }}><Folder size={16} />{name}{name === (conversation?.project ?? project) && <Check size={16} />}</button>)}
             {!projects.length && <p>No projects available. Check the laptop connection.</p>}
           </>}
-          {(picker==="Agent" || picker==="Model") && !conversation?.review &&
+          {picker==="Agent" && !conversation?.review &&
             conversation?.status!=="running" && <div className="agentCheck">
             <button type="button" disabled={!online || !prompt.trim() || !!agentCheck?.pending}
               onClick={()=>{
@@ -1126,16 +1126,16 @@ export default function Home() {
           </button>)}
           {picker === "Model" && <>
             {["gateway","kilo"].includes(agentId) && <>
-              <label>Project access <select value={access} onChange={e=>setFileModes({...fileModes,[threadKey]:e.target.value})}>
+              <label>What can this thread do? <select aria-label="Project access" value={access} onChange={e=>setFileModes({...fileModes,[threadKey]:e.target.value})}>
                 <option value="chat">Chat only</option>
                 {ceiling>=1 && <option value="read">Read files</option>}
                 {ceiling>=2 && <option value="create">Read and create files</option>}
-                {ceiling>=3 && <option value="development">Development ? edit and test</option>}
-                {ceiling>=4 && <option value="advanced">Advanced ? also check syntax</option>}
+                {ceiling>=3 && <option value="development">Edit files and run tests</option>}
+                {ceiling>=4 && <option value="advanced">Edit, test and check syntax</option>}
               </select></label>
-              <small>Each operation needs approval. Development runs Python, JavaScript, pytest and npm test in offline Docker using approved root files. Reading shares the file with Kilo. Sending locks in this limit for the thread. Start a new thread for broader access.</small>
+              <small>Choose Edit files and run tests for coding tasks. AnyHelp asks before each file operation or test. Approved reads share file contents with Kilo. Start a new thread to increase access after sending.</small>
             </>}
-            {agentId==="kilo" ? <small>Kilo Auto Free uses the installed CLI. Each task and operation requires approval. Only root text files are supported.</small> : <><label>Permissions <select value={permission} onChange={e => setModes({...modes,[threadKey]:e.target.value})}>
+            {!["gateway","kilo"].includes(agentId) && <><label>Permissions <select value={permission} onChange={e => setModes({...modes,[threadKey]:e.target.value})}>
               {["opencode","kilo"].includes(agentId)&&<option value="tools">Review tools</option>}<option value="ask">Ask every time</option><option value="smart">Smart approval</option><option value="trust">Trust this session</option>
             </select></label>
             <small>{permission === "tools" ? "Review permission requests from OpenCode or Kilo. Grants apply once." : permission === "trust" ? "Approve once for this thread, agent and model." : permission === "smart" ? "Codex starts read-only and asks for elevated actions. Common OpenCode questions run without tools. Other agents require prompt approval." : "Review each prompt before it runs."}</small></>}
@@ -1143,16 +1143,16 @@ export default function Home() {
               {providers.find((a) => a.id === agentId)?.name}
               <small>Change agent</small>
             </button>
-            {agentId==="gateway" && <small>Kilo Auto free via Kilo Gateway. Each file operation requires approval. Only top-level text files are supported. No host shell.</small>}
-            {["", ...models].map((name) => <button key={name} disabled={!!conversation?.review} onClick={() => {
+            {["gateway","kilo"].includes(agentId) && <small>Kilo Auto (free). Choose another agent above. For Codex planning, type a prompt in the chat and tap Plan with Codex.</small>}
+            {!["gateway","kilo"].includes(agentId) && ["", ...models].map((name) => <button key={name} disabled={!!conversation?.review} onClick={() => {
               setModelChoices((prev) => ({ ...prev, [modelKey]: name })); sheet.current?.close();
             }}>{name.replace(/^(opencode|kilo)\//, "") || (["kilo","gateway"].includes(agentId) ? "Kilo Auto (free)" : "Provider default")}{name === model && <Check size={16} />}</button>)}
-            <button disabled={["gateway","kilo"].includes(agentId) || !!conversation?.review} onClick={() => {
+            {!["gateway","kilo"].includes(agentId) && <button disabled={!!conversation?.review} onClick={() => {
               const value = window.prompt("Provider model ID", model)?.trim();
               if (!value) return;
               if (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}$/.test(value)) return window.alert("Invalid model ID");
               setModelChoices((prev) => ({ ...prev, [modelKey]: value })); sheet.current?.close();
-            }}>Custom model ID…</button>
+            }}>Custom model ID…</button>}
           </>}
           {picker === "Options" && <>
             <button onClick={() => { sheet.current?.close(); setProject(""); openThread(""); }}><SquarePen size={16} />New thread</button>
