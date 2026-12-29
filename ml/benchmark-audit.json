@@ -1,0 +1,458 @@
+{
+  "rows": [
+    "TypeError",
+    "ValueError",
+    "AttributeError",
+    "AssertionError"
+  ],
+  "columns": [
+    "TypeError",
+    "ValueError",
+    "AttributeError",
+    "AssertionError",
+    "withheld"
+  ],
+  "results": {
+    "majority": {
+      "n": 67,
+      "accuracy": 0.4925373134328358,
+      "classes": {
+        "TypeError": {
+          "precision": 0.4925373134328358,
+          "recall": 1.0,
+          "f1": 0.66,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 11
+        }
+      },
+      "precision": 0.12313432835820895,
+      "recall": 0.25,
+      "f1": 0.165,
+      "matrix": [
+        [
+          33,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          13,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          10,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          11,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    "regex": {
+      "n": 67,
+      "accuracy": 0.7014925373134329,
+      "classes": {
+        "TypeError": {
+          "precision": 0.6382978723404256,
+          "recall": 0.9090909090909091,
+          "f1": 0.75,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.25,
+          "recall": 0.07692307692307693,
+          "f1": 0.11764705882352941,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 1.0,
+          "recall": 0.5454545454545454,
+          "f1": 0.7058823529411764,
+          "support": 11
+        }
+      },
+      "precision": 0.7220744680851063,
+      "recall": 0.6328671328671329,
+      "f1": 0.6433823529411764,
+      "matrix": [
+        [
+          30,
+          3,
+          0,
+          0,
+          0
+        ],
+        [
+          12,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          0,
+          6,
+          0
+        ]
+      ]
+    },
+    "base": {
+      "n": 67,
+      "accuracy": 0.47761194029850745,
+      "classes": {
+        "TypeError": {
+          "precision": 0.48484848484848486,
+          "recall": 0.9696969696969697,
+          "f1": 0.6464646464646465,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 0.0,
+          "recall": 0.0,
+          "f1": 0,
+          "support": 11
+        }
+      },
+      "precision": 0.12121212121212122,
+      "recall": 0.24242424242424243,
+      "f1": 0.16161616161616163,
+      "matrix": [
+        [
+          32,
+          1,
+          0,
+          0,
+          0
+        ],
+        [
+          13,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          10,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          11,
+          0,
+          0,
+          0,
+          0
+        ]
+      ]
+    },
+    "adapted": {
+      "n": 67,
+      "accuracy": 0.7910447761194029,
+      "classes": {
+        "TypeError": {
+          "precision": 0.7631578947368421,
+          "recall": 0.8787878787878788,
+          "f1": 0.8169014084507042,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.7142857142857143,
+          "recall": 0.7692307692307693,
+          "f1": 0.7407407407407408,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 0.9,
+          "recall": 0.9,
+          "f1": 0.9,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 1.0,
+          "recall": 0.45454545454545453,
+          "f1": 0.625,
+          "support": 11
+        }
+      },
+      "precision": 0.8443609022556391,
+      "recall": 0.7506410256410256,
+      "f1": 0.7706605372978612,
+      "matrix": [
+        [
+          29,
+          3,
+          1,
+          0,
+          0
+        ],
+        [
+          3,
+          10,
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          9,
+          0,
+          0
+        ],
+        [
+          5,
+          1,
+          0,
+          5,
+          0
+        ]
+      ]
+    },
+    "retrieval": {
+      "n": 67,
+      "accuracy": 0.7014925373134329,
+      "classes": {
+        "TypeError": {
+          "precision": 0.7352941176470589,
+          "recall": 0.7575757575757576,
+          "f1": 0.746268656716418,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.5,
+          "recall": 0.5384615384615384,
+          "f1": 0.5185185185185186,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 0.9090909090909091,
+          "recall": 1.0,
+          "f1": 0.9523809523809523,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 0.625,
+          "recall": 0.45454545454545453,
+          "f1": 0.5263157894736842,
+          "support": 11
+        }
+      },
+      "precision": 0.692346256684492,
+      "recall": 0.6876456876456877,
+      "f1": 0.6858709792723932,
+      "matrix": [
+        [
+          25,
+          6,
+          0,
+          2,
+          0
+        ],
+        [
+          5,
+          7,
+          0,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          5,
+          0
+        ]
+      ]
+    },
+    "hybrid": {
+      "n": 67,
+      "accuracy": 0.7611940298507462,
+      "classes": {
+        "TypeError": {
+          "precision": 0.7567567567567568,
+          "recall": 0.8484848484848485,
+          "f1": 0.8000000000000002,
+          "support": 33
+        },
+        "ValueError": {
+          "precision": 0.6666666666666666,
+          "recall": 0.6153846153846154,
+          "f1": 0.64,
+          "support": 13
+        },
+        "AttributeError": {
+          "precision": 0.9090909090909091,
+          "recall": 1.0,
+          "f1": 0.9523809523809523,
+          "support": 10
+        },
+        "AssertionError": {
+          "precision": 0.7142857142857143,
+          "recall": 0.45454545454545453,
+          "f1": 0.5555555555555556,
+          "support": 11
+        }
+      },
+      "precision": 0.7617000117000118,
+      "recall": 0.7296037296037297,
+      "f1": 0.7369841269841271,
+      "matrix": [
+        [
+          28,
+          3,
+          0,
+          2,
+          0
+        ],
+        [
+          5,
+          8,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          10,
+          0,
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          5,
+          0
+        ]
+      ]
+    },
+    "shown": {
+      "n": 45,
+      "accuracy": 0.9333333333333333,
+      "classes": {
+        "TypeError": {
+          "precision": 0.92,
+          "recall": 1.0,
+          "f1": 0.9583333333333334,
+          "support": 23
+        },
+        "ValueError": {
+          "precision": 1.0,
+          "recall": 0.7142857142857143,
+          "f1": 0.8333333333333333,
+          "support": 7
+        },
+        "AttributeError": {
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1": 0.9473684210526316,
+          "support": 9
+        },
+        "AssertionError": {
+          "precision": 1.0,
+          "recall": 0.8333333333333334,
+          "f1": 0.9090909090909091,
+          "support": 6
+        }
+      },
+      "precision": 0.955,
+      "recall": 0.886904761904762,
+      "f1": 0.9120314992025518,
+      "matrix": [
+        [
+          23,
+          0,
+          0,
+          0,
+          10
+        ],
+        [
+          2,
+          5,
+          0,
+          0,
+          6
+        ],
+        [
+          0,
+          0,
+          9,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          5,
+          5
+        ]
+      ]
+    }
+  }
+}
