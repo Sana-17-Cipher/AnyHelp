@@ -190,6 +190,9 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [planReview]);
   const messages = sessionHistory[conversationId];
+  const recipient = conversation?.provider === "opencode" ? "OpenCode" :
+    conversation?.provider === "gateway" ? "Kilo Gateway" :
+    conversation?.provider === "kilo" ? "Kilo Code" : conversation?.provider;
   const lastRequest = messages?.filter(entry => entry.role === "user").at(-1)?.text.split("\n\nApproved plan:")[0] ?? "";
   const brokered = ["gateway","opencode","kilo"].includes(agentId);
   const accessLabel = ["Chat only","Read files","Create files","Edit files and run tests","Edit, test and check syntax"][accessLevels.indexOf(access)];
@@ -729,11 +732,11 @@ export default function Home() {
               {conversation?.status === "running" && diagnostic[conversation.id] &&
                 <p role="status">{diagnostic[conversation.id]}</p>}
               {conversation?.action && <div className="approval">
-                <b>{conversation.provider} requests permission</b>
-                {conversation.action.reason==="read_file" && <p>Approval shares the requested file with Kilo Gateway.</p>}
+                <b>{recipient} requests permission</b>
+                {conversation.action.reason==="read_file" && <p>Approval shares the requested file with {recipient}.</p>}
                 <p>{conversation.action.cwd}</p>
-                <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{conversation.action.detail}</pre>
-                <p>{conversation.action.reason}</p>{["test_js","check_js","run_js","run_python","pytest","npm_test"].includes(conversation.action.reason ?? "") && <small>Test output is shared with Kilo.</small>}
+                <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{conversation.action.detail?.replace(/^(pytest|npm test|python|node) \(offline Docker, output shared with Kilo\)\n/, "$1 (offline Docker)\n")}</pre>
+                <p>{conversation.action.reason}</p>{["test_js","check_js","run_js","run_python","pytest","npm_test"].includes(conversation.action.reason ?? "") && <small>Execution output is shared with {recipient}.</small>}
                 <div className="actions">{[true,false].map(approve=><button key={String(approve)} disabled={!online}
                   onClick={()=>socket.current?.send({type:"action.review",session_id:conversation.id,ticket:conversation.action?.ticket,approve})}>
                   {approve?"Approve once":"Reject"}</button>)}</div>

@@ -250,7 +250,7 @@ async def review(manager,item,task,name,args):
                             raise Denied("Project snapshot too large")
             if not files or ("name" in args and args["name"] not in files) or (name=="npm_test" and "package.json" not in files):
                 raise Denied("Missing project files")
-            detail=command+" (offline Docker, output shared with Kilo)\n"+json.dumps(files,indent=2,ensure_ascii=False)
+            detail=command+" (offline Docker)\n"+json.dumps(files,indent=2,ensure_ascii=False)
         if special:
             path=root/args["name"]
             with pin(root):
