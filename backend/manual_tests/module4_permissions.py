@@ -150,6 +150,14 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(policy.Denied):
             policy.restrict_writes({"write_limit":policy.write_limit(prompt)},"edit_file",{"name":"calc.py"})
 
+    def test_decorated_pytest_preview(self):
+        code = "import pytest\n\n@pytest.mark.parametrize('x',[0,1,-1])\ndef test_add(x): assert x+0==x"
+        for values in ({"name":"test_calculator.py","content":code},{"test_calculator.py":code}):
+            preview = policy.approval_json(values)
+            self.assertEqual(json.loads(policy.public(preview)), values)
+        with self.assertRaises(policy.Denied):
+            policy.approval_json({"content":"person@example.com"})
+
     def test_scoped_write_request(self):
         prompt = (
             "Create calc.py and test_calc.py and run pytest. Do not change any other files.\n"
@@ -162,6 +170,12 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         generated = "Create calc.py and test_calc.py without changing any other files."
         self.assertEqual(policy.restrict("development","advanced",generated),"development")
         self.assertEqual(policy.write_limit(generated),["calc.py","test_calc.py"])
+        full = generated + "\nCreate only calc.py and test_calc.py.\nVerify that no other project files were created or modified."
+        self.assertEqual(policy.restrict("development","advanced",full),"development")
+        self.assertEqual(policy.restrict("development","read",full),"read")
+        self.assertEqual(policy.restrict("development","advanced",full+" Do not modify files."),"read")
+        self.assertEqual(policy.write_limit(full),["calc.py","test_calc.py"])
+        self.assertEqual(policy.restrict("development","advanced","No other project files were created or modified."),"read")
         limit = policy.write_limit(prompt)
         self.assertEqual(limit, ["calc.py", "test_calc.py"])
         item = {"write_limit": limit}
@@ -170,12 +184,6 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
             policy.restrict_writes(item, "edit_file", {"name": "other.py"})
         self.assertEqual(policy.restrict("development", "advanced", prompt + "\nDo not edit files."), "read")
 
-        full = generated + "\nCreate only calc.py and test_calc.py.\nVerify that no other project files were created or modified."
-        self.assertEqual(policy.restrict("development","advanced",full),"development")
-        self.assertEqual(policy.restrict("development","read",full),"read")
-        self.assertEqual(policy.restrict("development","advanced",full+" Do not modify files."),"read")
-        self.assertEqual(policy.write_limit(full),["calc.py","test_calc.py"])
-        self.assertEqual(policy.restrict("development","advanced","No other project files were created or modified."),"read")
     async def test_full_turn(self):
         # Real orchestration and file I/O, local responses instead of a remote API.
         import httpx

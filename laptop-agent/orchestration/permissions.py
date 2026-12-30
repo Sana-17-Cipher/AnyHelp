@@ -216,6 +216,14 @@ def _execute(root,scope,name,args,identity):
     return "Created"
 
 
+def approval_json(values):
+    # Raw file text is checked before encoding. JSON turns a newline before a
+    # decorator into "n@...", which looks like an email to the transport filter.
+    if any(isinstance(v,str) and clean(v)!=v for v in values.values()):
+        raise Denied("Sensitive content")
+    return json.dumps(values,indent=2,ensure_ascii=False).replace(r"\n@",r"\n\u0040")
+
+
 async def request_once(manager,item,task,action,detail,cwd,ticket):
     """Single-use approval shared with the Codex and ACP bridges."""
     key=item["id"]
@@ -251,7 +259,7 @@ async def review(manager,item,task,name,args):
         restrict_writes(item,name,args)
         root=root_ok(manager.working_dir(item["project"],key))
         identity=root.stat()
-        detail=json.dumps(args,indent=2,ensure_ascii=False)
+        detail=approval_json(args)
         special=name in ("edit_file","test_js","check_js")
         if name in PROJECT:
             command=PROJECT[name]+(" "+args["name"] if "name" in args else "")
@@ -265,7 +273,7 @@ async def review(manager,item,task,name,args):
                             raise Denied("Project snapshot too large")
             if not files or ("name" in args and args["name"] not in files) or (name=="npm_test" and "package.json" not in files):
                 raise Denied("Missing project files")
-            detail=command+" (offline Docker)\n"+json.dumps(files,indent=2,ensure_ascii=False)
+            detail=command+" (offline Docker)\n"+approval_json(files)
         if special:
             path=root/args["name"]
             with pin(root):
