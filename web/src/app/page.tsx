@@ -607,8 +607,17 @@ export default function Home() {
     if (action === "delete") openThread("");
   }
   const position = planPosition(messages ?? [], conversation?.workflow);
+  const planTasks = new Set(conversation?.workflow?.steps.map(step => step.task_id).filter(Boolean));
+  const planTests = messages?.filter(entry => entry.role === "status" && entry.task_id &&
+    planTasks.has(entry.task_id) && entry.text.startsWith("pytest - Exit ") && entry.exit_code != null);
   const planCard = conversation?.workflow && <details className="runReport" open={conversation.workflow.status!=="completed"}>
                 <summary>Plan &middot; {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
+                {planTests?.map((run, index) => (
+                  <details key={index}>
+                    <summary>Recorded pytest run {index + 1} &middot; Exit {run.exit_code}</summary>
+                    <pre style={{whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>{run.text}</pre>
+                  </details>
+                ))}
                 <ol className="stepProgress">{conversation.workflow.steps.map(s=><li key={s.id}>
                   <strong>{s.state}</strong> &middot; {s.text}
                   {s.proof && <small>Evidence &middot; {s.proof.replaceAll("_"," ")}</small>}
@@ -756,7 +765,9 @@ export default function Home() {
                       {!entry.observed?.files.length && <p>No changes detected in scanned files.</p>}
                       <small>{entry.observed?.partial ? "Partial scan. " : ""}Selected source files only.</small>
                     </>}
-                    {!entry.diagnostics?.some(d=>d.startsWith("Test output:")) &&
+                    {entry.task_id && planTasks.has(entry.task_id) ?
+                      <small>This report covers one step. See the plan for recorded pytest runs.</small> :
+                      !entry.diagnostics?.some(d=>d.startsWith("Test output:")) &&
                       <p>Test results unavailable</p>}
                   </details>}
                   {entry.role !== "status" && (
