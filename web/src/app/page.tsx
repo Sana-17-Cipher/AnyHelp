@@ -190,6 +190,23 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [planReview]);
   const messages = sessionHistory[conversationId];
+  const lastRequest = messages?.filter(entry => entry.role === "user").at(-1)?.text.split("\n\nApproved plan:")[0] ?? "";
+  const brokered = ["gateway","opencode","kilo"].includes(agentId);
+  const accessLabel = ["Chat only","Read files","Create files","Edit files and run tests","Edit, test and check syntax"][accessLevels.indexOf(access)];
+  function reopenForDevelopment(request: string) {
+    if (!conversation || !request.trim()) return;
+    const draftKey = "anyhelp.draft." + id + ".";
+    const draft = sessionStorage.getItem(draftKey);
+    if (draft && draft !== request && !confirm("Replace your unsent new thread draft?")) return;
+    setProject(conversation.project);
+    setProvider(agentId);
+    setModelChoices(prev => ({...prev, [JSON.stringify([id,"",agentId])]:model}));
+    setFileModes(prev => ({...prev, [id+"/"]:"development"}));
+    setPlanReview(null);
+    setAttachment(null);
+    sessionStorage.setItem(draftKey, request);
+    openThread("");
+  }
   useEffect(() => {
     const el = transcript.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -763,9 +780,13 @@ export default function Home() {
                 })}>Stop agent</button>
               )}
               {conversation?.status === "failed" && (
-                <button className="secondary" onClick={() => write(
-                  sessionHistory[conversation.id]?.filter((entry) => entry.role === "user").at(-1)?.text ?? "",
-                )}>Retry prompt</button>
+                <div className="draftActions">
+                  {brokered && ceiling < 3 && lastRequest && <>
+                    <small>This thread is limited to {accessLabel}. Open the request in a new thread to edit files and run tests. You?ll review it before sending.</small>
+                    <button className="secondary" onClick={() => reopenForDevelopment(lastRequest)}>Reopen with edit and test access</button>
+                  </>}
+                  <button className="secondary" disabled={!lastRequest} onClick={() => write(lastRequest)}>Retry prompt</button>
+                </div>
               )}
             </div>
             <form
@@ -799,6 +820,7 @@ export default function Home() {
                 ) {
                   sessionStorage.removeItem("anyhelp.draft." + id + "." + conversationId);
                   setPlanReview(null);
+                  if (!conversation) setFileModes(old => ({...old, [threadKey]:"read"}));
                   pending.current = taskId;
                 }
               }}
@@ -826,6 +848,10 @@ export default function Home() {
                     const next=prompt.slice(0,prompt.lastIndexOf("@"))+JSON.stringify(n)+" ";
                     write(next);sessionStorage.setItem("anyhelp.draft."+id+"."+conversationId,next);
                   }}>{n}</button>)}
+              </div>}
+              {brokered && (prompt.trim() || reviewPlan) && <div className="draftActions">
+                <button type="button" onClick={() => openPicker("Model")}>Access &middot; {accessLabel}</button>
+                {conversation && ceiling < 3 && prompt.trim() && <button type="button" onClick={() => reopenForDevelopment(prompt)}>New edit and test thread</button>}
               </div>}
               {reviewPlan ? <section className="planReview">
                 <strong>{!reviewPlan.ready ? "Preparing plan..." : reviewPlan.clarify ? "Clarification needed" : "Review plan"}</strong>
@@ -1177,7 +1203,7 @@ export default function Home() {
             {conversation?.can_continue && conversation.status !== "running" && (
               <button onClick={() => {
                 sheet.current?.close();
-                write(sessionHistory[conversation.id]?.filter((entry) => entry.role === "user").at(-1)?.text ?? "");
+                write(lastRequest);
               }}>Continue conversation <ChevronRight size={16} /></button>
             )}
             {conversation && ["rename", "pinned", "archived", "delete"].map((action, i) =>
