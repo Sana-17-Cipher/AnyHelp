@@ -718,7 +718,13 @@ class Sessions:
                 if await kilo_gateway.turn(self,item,prompt,task_id,usage,command):
                     status = "completed"
                 else:
-                    error = "Check failed or provider returned no usable response."
+                    counts = report_advice.test_counts(diagnostics) or {}
+                    if counts.get("failed"):
+                        error = f"Tests failed ({counts['failed']}). See the execution report."
+                    elif any(h.get("task_id")==task_id and h.get("exit_code") not in (None,0) for h in item["history"]):
+                        error = "A project check exited with an error. See the execution report."
+                    else:
+                        error = "The provider returned no usable response."
                 return
             piped = provider in {"claude", "codex"}
             args = arguments(provider, prompt, item["native_id"])
