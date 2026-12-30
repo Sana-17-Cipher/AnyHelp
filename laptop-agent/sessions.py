@@ -208,7 +208,9 @@ class Sessions:
         self.socket = None
         self.active = {}
         self.recommending = None
+        self.local_check = None
         self.planning = None
+        self.receipts_by_run = {}
         self.observations = {}
         self.failure_samples = {}
         self.report_jobs = set()
@@ -373,10 +375,35 @@ class Sessions:
             result["error"] = "Could not check providers. Try again."
         await self.send(result)
 
+    async def check_log(self, request, log):
+        try:
+            text = await report_advice.inspect_log(log)
+        except (OSError, ValueError, asyncio.TimeoutError):
+            text = "Could not run the local diagnosis. Check the laptop model installation."
+        await self.send(dict(type="diagnosis.result", request_id=request, text=text))
+
     async def handle(self, msg):
         kind = msg.get("type")
         session_id = msg.get("session_id")
         item = self.items.get(session_id) if isinstance(session_id, str) else None
+        if kind == "diagnosis.request":
+            request = msg.get("request_id")
+            if not isinstance(request,str) or not 1 <= len(request) <= 80:
+                return
+            if self.local_check and not self.local_check.done():
+                await self.send(dict(type="diagnosis.result", request_id=request, text="A diagnosis is running. Try again shortly."))
+            else:
+                self.local_check = asyncio.create_task(self.check_log(request, msg.get("log")))
+            return
+        if kind == "workflow.retry":
+            if item and session_id not in self.active and (review := orchestration.retry(item, msg.get("task_id"))):
+                self.seen[review["task_id"]] = session_id
+                policy.audit(self,item,review["task_id"],"retry","requested")
+                self.save()
+                await self.snapshot()
+            else:
+                await self.send(dict(type="error",message="Retry unavailable. Check the current step or start a revised plan."))
+            return
         if kind == "agent.recommend":
             ticket = msg.get("request_id")
             if not isinstance(ticket,str) or not 1 <= len(ticket) <= 80:
@@ -633,6 +660,7 @@ class Sessions:
         item["access"] = access
         item["write_limit"] = policy.write_limit(constraint_text)
         if flow:
+            flow["write_limit"] = item["write_limit"]
             item["workflow"] = flow
             item["review"] = orchestration.stage(flow, task_id)
             item["status"] = "waiting for approval"
@@ -640,6 +668,11 @@ class Sessions:
             await self.send(dict(type="task.accepted", task_id=task_id, session_id=item["id"]))
             await self.snapshot()
             return
+        if approved and item.get("workflow", {}).get("status") == "ready":
+            bound = item["workflow"].get("write_limit")
+            if bound is not None:
+                step_limit = item["write_limit"]
+                item["write_limit"] = bound if step_limit is None else sorted(set(bound).intersection(step_limit))
         trusted = getattr(self, "_trusted", {})
         self._trusted = trusted
         scope = (provider, model)
@@ -698,6 +731,7 @@ class Sessions:
         started = time.time()
         proc = None
         diagnostics = []
+        self.receipts_by_run[task_id] = []
         self.observations[task_id] = diagnostics
         before = None
         status, error = "failed", None
@@ -847,6 +881,15 @@ class Sessions:
             if previous and not item["native_id"]:
                 item["provider"], item["native_id"], item["model"] = previous
                 status = "failed" if status == "completed" else status
+            receipts = self.receipts_by_run.pop(task_id, [])
+            node = orchestration.current(item, task_id)
+            if node and policy.brokered_provider(provider):
+                if status == "completed":
+                    error = orchestration.verify(node, observed, receipts)
+                    if error:
+                        status = "failed"
+                if status == "failed":
+                    node["reason"] = planner.clean(error or "Step failed")[:200]
             item["seconds"] = round(item["updated"] - started, 2)
             item["status"] = status
             if status != "completed":

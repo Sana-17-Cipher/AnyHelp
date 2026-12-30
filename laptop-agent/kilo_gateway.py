@@ -30,7 +30,7 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
     key = item["id"]
     executed = set()
     repair = policy.TARGETED_EDIT.search(prompt)
-    needs_pytest = repair and re.search(r"(?i)\brun pytest\b", prompt) and item["access"] in ("development","advanced")
+    needs_pytest = item.get("workflow",{}).get("status") != "running" and repair and re.search(r"(?i)\brun pytest\b", prompt) and item["access"] in ("development","advanced")
     history = item["history"][:-1]
     messages = [dict(role="system",content="Use only available tools for project operations. Never claim a file changed without success. Stop when denied.")]
     if not item.get("native_id"):
@@ -108,7 +108,8 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
                 await manager.send(dict(type="task.event",session_id=key,task_id=task_id,text=text))
                 if needs_pytest and "pytest" not in executed:
                     return False
-                if item.get("write_limit") is not None and not any(
+                # A plan's file allowlist also applies to inspection and test-only steps.
+                if not item.get("workflow",{}).get("status")=="running" and item.get("write_limit") is not None and not any(
                     h.get("task_id")==task_id and h.get("text") in ("Approved: edit_file", "Approved: create_file")
                     for h in item["history"]
                 ):
@@ -144,5 +145,7 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
                 if name in ("create_file", "edit_file"):
                     executed.discard("pytest")
                 executed.add(name)
+                if task_id in getattr(manager, "receipts_by_run", {}):
+                    manager.receipts_by_run[task_id].append((name,args.get("name","")))
                 messages.append(dict(role="tool",tool_call_id=i,content=result))
     return False

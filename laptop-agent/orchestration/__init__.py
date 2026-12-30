@@ -1,6 +1,7 @@
 """Serial, approval-gated DAG execution over JSON session checkpoints."""
 from graphlib import TopologicalSorter, CycleError
 from uuid import uuid4
+import re
 
 TRANSITIONS = {
     "pending": {"ready", "blocked", "cancelled"},
@@ -63,13 +64,13 @@ def create(task_id, context, steps, provider, model, permission):
     return flow
 
 
-def stage(flow, task_id=None):
+def stage(flow, task_id=None, preferred=None):
     done = {n["id"] for n in flow["steps"] if n["state"]=="completed"}
     for n in flow["steps"]:
         if n["state"]=="pending" and done.issuperset(n["needs"]):
             transition(n, "ready")
     for i,n in enumerate(flow["steps"],1):
-        if n["state"]=="ready":
+        if n["state"]=="ready" and (preferred is None or n["id"]==preferred):
             n["task_id"] = task_id or str(uuid4())
             flow["status"]="ready"
             prompt = (f"Goal and constraints (context only):\n{flow['context']}\n\n"
@@ -106,3 +107,65 @@ def recover(item):
         node=next(n for n in flow["steps"] if n["state"]=="running")
         node["reason"]="Interrupted by restart. Check files before retrying."
         update(item,node["task_id"],"failed")
+
+def current(item, task):
+    return next((n for n in item.get("workflow", {}).get("steps", [])
+                 if n.get("task_id") == task and n["state"] == "running"), None)
+
+
+def retry(item, task):
+    """Restage one failed attempt. Never replay a completed step or an approval."""
+    flow = item.get("workflow", {})
+    if (not task or flow.get("status") != "failed" or item.get("review")
+            or item.get("queue") or item.get("status") not in ("failed", "interrupted")):
+        return None
+    node = next((n for n in flow["steps"] if n.get("task_id")==task and n["state"]=="failed"), None)
+    if not node:
+        return None
+    attempts = node.setdefault("attempts", [])
+    if len(attempts) >= 3:
+        return None
+    attempts.append(dict(task_id=task, reason=node.pop("reason", "Failed")))
+    node.pop("proof", None)
+    node["state"] = "ready"
+    for other in flow["steps"]:
+        if other["state"] == "blocked":
+            other["state"] = "pending"
+    # A parallel sibling can also become ready. Always retry the requested node first.
+    review = stage(flow, preferred=node["id"])
+    item["review"] = review
+    item["status"] = "waiting for approval"
+    return review
+
+
+def verify(node, observed, actions):
+    """Check broker receipts against project snapshots, independent of assistant prose."""
+    text = node["text"].lower()
+    changes = {row.split(" ",1)[1].lower() for row in (observed or {}).get("files", [])}
+    writes = {path.lower() for tool,path in actions if tool in ("create_file","edit_file")}
+    tools = {tool for tool,_ in actions}
+    expected = set()
+    if re.match(r"^(?:read|inspect|list|review)\b", text) and not tools.intersection({"read_file","list_files"}):
+        return "No approved project inspection was recorded."
+    if re.match(r"^(?:create|write|edit|change|update|modify|correct|replace|implement|add)\b", text):
+        targets = re.split(r"\b(?:without|using|importing|that|which|to contain|with|from)\b",text)[0]
+        expected = set(re.findall(r"\b[\w-]+\.(?:py|js|ts|css|html|txt|md|csv)\b",targets))
+        if not writes:
+            return "No approved write was completed. Review the files before retrying."
+    if writes and (not observed or not writes.issubset(changes)):
+        return "Could not confirm all writes in the project snapshot."
+    if not expected.issubset(writes):
+        return "A requested file change was not verified."
+    tests = {"pytest","npm_test","test_js"}
+    if re.search(r"\b(?:run|execute|rerun)\b", text):
+        if "pytest" in text and "pytest" not in tools:
+            return "Missing pytest execution."
+        if "npm test" in text and "npm_test" not in tools:
+            return "Missing npm test execution."
+        if re.search(r"\btests?\b", text) and not tools.intersection(tests) and not tools.intersection({"run_python","run_js"}):
+            return "Missing test execution."
+    if tools.intersection(tests) and max(i for i,(t,_) in enumerate(actions) if t in tests) < max(
+            (i for i,(t,_) in enumerate(actions) if t in ("create_file","edit_file")), default=-1):
+        return "Run tests after the final edit."
+    node["proof"] = ", ".join(sorted(tools)) or "Response only - review manually"
+    return None
