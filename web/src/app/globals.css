@@ -303,7 +303,12 @@ a { color: var(--primary); }
   margin: 10px 0 16px;
 }
 .approval p { margin: 2px 0 8px; color: var(--muted); font-size: 12px; }
-.approval .actions { display: flex; gap: 8px; }
+.approval .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.approval h3 { margin: 5px 0; font-size: 16px; }
+.approval .stepRequest { color: inherit; font-size: 15px; line-height: 1.5; }
+.approval .requestText { white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval summary { cursor: pointer; font-size: 13px; }
+.approval .actions button { min-height: 44px; }
 .approval button, .secondary {
   border: 1px solid var(--border);
   background: var(--card);

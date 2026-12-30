@@ -191,6 +191,16 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, [planReview]);
   const messages = sessionHistory[conversationId];
+  const reviewStep = conversation?.review && conversation.workflow?.steps.find(
+    step => step.task_id === conversation.review?.task_id && step.state === "ready"
+  );
+  const actionName = conversation?.action?.reason ?? "";
+  const actionLabels: Record<string,string> = {
+    list_files:"List files", read_file:"Read file", create_file:"Create file", edit_file:"Replace file",
+    pytest:"Run pytest", npm_test:"Run npm test", run_python:"Run Python", run_js:"Run JavaScript",
+    test_js:"Run JavaScript tests", check_js:"Check syntax",
+  };
+  const actionTitle = actionLabels[actionName] ?? actionName.replaceAll("_"," ");
   const recipient = conversation?.provider === "opencode" ? "OpenCode" :
     conversation?.provider === "gateway" ? "Kilo Gateway" :
     conversation?.provider === "kilo" ? "Kilo Code" : conversation?.provider;
@@ -737,14 +747,16 @@ export default function Home() {
               {conversation?.status === "running" && diagnostic[conversation.id] &&
                 <p role="status">{diagnostic[conversation.id]}</p>}
               {conversation?.action && <div className="approval">
-                <b>{recipient} requests permission</b>
+                <small>Operation approval &middot; {recipient}</small>
+                <h3>{actionTitle || "Review operation"}</h3>
                 {conversation.action.reason==="read_file" && <p>Approval shares the requested file with {recipient}.</p>}
                 <p>{conversation.action.cwd}</p>
                 <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{conversation.action.detail?.replace(/^(pytest|npm test|python|node) \(offline Docker, output shared with Kilo\)\n/, "$1 (offline Docker)\n")}</pre>
-                <p>{conversation.action.reason}</p>{["test_js","check_js","run_js","run_python","pytest","npm_test"].includes(conversation.action.reason ?? "") && <small>Execution output is shared with {recipient}.</small>}
-                <div className="actions">{[true,false].map(approve=><button key={String(approve)} disabled={!online}
+                {["test_js","check_js","run_js","run_python","pytest","npm_test"].includes(conversation.action.reason ?? "") && <small>Execution output is shared with {recipient}.</small>}
+                {conversation.workflow?.status==="running" && <p>Rejecting this operation stops the step. You can review a retry.</p>}
+                <div className="actions">{[true,false].map(approve=><button className={approve?"yes":undefined} key={conversation.action?.ticket+String(approve)} disabled={!online}
                   onClick={()=>socket.current?.send({type:"action.review",session_id:conversation.id,ticket:conversation.action?.ticket,approve})}>
-                  {approve?"Approve once":"Reject"}</button>)}</div>
+                  {approve ? (actionTitle || "Approve once") : actionName==="create_file" ? "Reject file creation" : "Reject operation"}</button>)}</div>
               </div>}
               {conversation?.workflow && <details className="runReport" open={conversation.workflow.status!=="completed"}>
                 <summary>Plan &middot; {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
@@ -767,16 +779,21 @@ export default function Home() {
                   {conversation.review.switch_to && conversation.review.switch_to !== conversation.provider && <p>Switching shares up to 6,000 recent chat characters with this provider.</p>}
                   {conversation.review.permission === "trust" && <p>Approve future trusted prompts in this thread for this agent and model until the laptop agent restarts or you send in another mode.</p>}
                   <p>Thread file access &middot; {conversation.access ?? "read"} &middot; No shell</p>
-                  <p>{conversation.review.prompt}</p>
+                  {reviewStep ? <>
+                    <h3>Step approval</h3>
+                    <p className="stepRequest">{reviewStep.text}</p>
+                    <p>Starting this step lets the agent request operations. Cancelling stops the remaining plan.</p>
+                    <details><summary>Full request and constraints</summary><p className="requestText">{conversation.review.prompt}</p></details>
+                  </> : <p>{conversation.review.prompt}</p>}
                   <div className="actions">
                     <button className="yes" disabled={!online} onClick={() => socket.current?.send({
                       type: "task.review", session_id: conversation.id,
                       task_id: conversation.review?.task_id, approve: true,
-                    })}>Approve</button>
+                    })}>{reviewStep ? "Start step" : "Approve"}</button>
                     <button disabled={!online} onClick={() => socket.current?.send({
                       type: "task.review", session_id: conversation.id,
                       task_id: conversation.review?.task_id, approve: false,
-                    })}>Reject</button>
+                    })}>{reviewStep ? "Cancel plan" : "Reject"}</button>
                   </div>
                 </div>
               )}
