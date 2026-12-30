@@ -20,6 +20,9 @@ HINTS = {
 
 def candidate(log):
     for line in log[:64000].splitlines():
+        location = re.fullmatch(r"\s*[^\r\n]+\.py:\d+: (\w+Error)\s*", line)
+        if location and location[1] in LABELS:
+            return location[1], ""
         header=re.match(r"^\s*(?:E\s+|(?:FAILED|ERROR) .+? - )?(\w+Error):",line)
         if header and header[1] in LABELS:
             return header[1],""

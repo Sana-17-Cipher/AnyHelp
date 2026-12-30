@@ -19,6 +19,10 @@ async def run():
     assert not a.candidate("FAILED example.py::t - ConnectionError: failed to open socket")
     assert not a.candidate("INFO module loaded")
     with patch.object(a,"predict",side_effect=AssertionError):
+        trace = "E       assert 5 == 6\ntest_calc.py:5: AssertionError\nFAILED test_calc.py::test_add - assert 5 == 6"
+        assert a.candidate(trace) == ("AssertionError", "")
+        assert "Observed AssertionError" in await a.recommendation(a.candidate(trace))
+        assert not a.candidate("test_calc.py:5: AssertionError unrelated text")
         assert "ValueError" in await a.recommendation(a.candidate("ValueError: cannot reshape array of size 42"))
     assert not a.summary(["Test output: 1 passed","Test output: 1 failed"])
     assert not a.summary(["Test output: 1 skipped"])
