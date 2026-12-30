@@ -11,7 +11,9 @@ function Get-AnyHelpTunnel {
 }
 
 function Sync-AnyHelpTunnel {
-    $cfg = Get-Content -Raw -LiteralPath "$PSScriptRoot/anyhelp.config.json" | ConvertFrom-Json
+    param($Config)
+    $cfg = $Config
+    if (!$cfg) { $cfg = Get-Content -Raw -LiteralPath "$PSScriptRoot/anyhelp.config.json" | ConvertFrom-Json }
     if ($cfg.manageNgrok -ne $true -or (Get-AnyHelpTunnel)) { return }
     $backend = Get-AnyHelpState | Where-Object name -eq 'backend'
     if (!$backend -or !(Get-OwnedProcess $backend)) { return }

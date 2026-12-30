@@ -162,6 +162,22 @@ try {
         }
         Start-Sleep -Milliseconds 400
     }
+    if ($config.manageNgrok -eq $true) {
+        try {
+            Sync-AnyHelpTunnel -Config $config
+            $healthUrl = $config.apiUrl.TrimEnd('/') + '/health'
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+                try {
+                    $health = Invoke-RestMethod -Uri $healthUrl -Headers @{'ngrok-skip-browser-warning'='1'} -TimeoutSec 5
+                    if ($health.status -eq 'ok') { break }
+                } catch {}
+                if ($attempt -eq 5) { throw 'Public health check failed' }
+                Start-Sleep -Seconds 1
+            }
+        } catch {
+            Write-Warning "Remote connection unavailable. Check ngrok.log and the configured API address. Local services remain running."
+        }
+    }
     Write-Host "AnyHelp is running at $webUrl. $agentStatus Logs are in $runDir."
 } catch {
     if ($managed.Count) { Stop-OwnedProcesses $managed.ToArray() }
