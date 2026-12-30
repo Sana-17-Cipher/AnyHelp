@@ -1,5 +1,6 @@
 ﻿"""Explicit Kilo Gateway client. No shell, no overwrites, no automatic tool grants."""
 import json
+import re
 import time
 
 import httpx
@@ -27,6 +28,9 @@ TOOLS = [tool("list_files","List visible text files at the project root"),
 
 async def turn(manager,item,prompt,task_id,usage,command=None):
     key = item["id"]
+    executed = set()
+    repair = policy.TARGETED_EDIT.search(prompt)
+    needs_pytest = repair and re.search(r"(?i)\brun pytest\b", prompt) and item["access"] in ("development","advanced")
     history = item["history"][:-1]
     messages = [dict(role="system",content="Use only available tools for project operations. Never claim a file changed without success. Stop when denied.")]
     if not item.get("native_id"):
@@ -102,12 +106,25 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
                 text=clean(text)
                 item["history"].append(dict(role="assistant",text=text,task_id=task_id,at=time.time()))
                 await manager.send(dict(type="task.event",session_id=key,task_id=task_id,text=text))
+                if needs_pytest and "pytest" not in executed:
+                    return False
                 if item.get("write_limit") is not None and not any(
                     h.get("task_id")==task_id and h.get("text") in ("Approved: edit_file", "Approved: create_file")
                     for h in item["history"]
                 ):
                     return False
-                return not any(h.get("task_id")==task_id and h.get("exit_code") not in (None,0) for h in item["history"])
+                checks = [h for h in item["history"] if h.get("task_id")==task_id and "exit_code" in h]
+                if needs_pytest:
+                    runs = [h for h in checks if h["text"].startswith("pytest - Exit ")]
+                    if not runs or runs[-1]["exit_code"] != 0 or not re.search(r"\b[1-9]\d* passed\b", runs[-1]["text"]):
+                        return False
+                    if len(runs) == len(checks) and len(runs) > 1:
+                        # Keep all attempts in history, but report the final verified run.
+                        manager.observations[task_id].clear()
+                        manager.failure_samples.pop(task_id, None)
+                        await manager.observe(item, task_id, runs[-1]["text"])
+                        return True
+                return not any(h["exit_code"] != 0 for h in checks)
             validated=[]
             for call in calls:
                 fn=call["function"]
@@ -124,5 +141,8 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
                 for i,n,a in validated]))
             for i,name,args in validated:
                 result=await policy.review(manager,item,task_id,name,args)
+                if name in ("create_file", "edit_file"):
+                    executed.discard("pytest")
+                executed.add(name)
                 messages.append(dict(role="tool",tool_call_id=i,content=result))
     return False
