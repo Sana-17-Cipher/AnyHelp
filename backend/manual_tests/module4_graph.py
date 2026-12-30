@@ -26,6 +26,39 @@ class Graph(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dag.parse(plan)
 
+    def test_proof(self):
+        node = {"text":"Create calc.py and test_calc.py"}
+        actions = [("create_file","calc.py"),("create_file","test_calc.py")]
+        files = {"files":["Added calc.py","Added test_calc.py"]}
+        self.assertTrue(dag.verify(node, files, []))
+        self.assertTrue(dag.verify(node, files, actions[:1]))
+        self.assertTrue(dag.verify(node, None, actions))
+        self.assertIsNone(dag.verify(node, files, actions))
+        node["text"]="Run pytest"
+        self.assertTrue(dag.verify(node, files, actions))
+        self.assertTrue(dag.verify(node, files, [("pytest","")]+actions))
+        self.assertIsNone(dag.verify(node, files, [("pytest","")]))
+
+    def test_retry(self):
+        flow=dag.create("a","goal",[step("first"),step("second","first"),step("last","second")],"opencode","","ask")
+        item={"workflow":flow,"status":"failed"}
+        dag.stage(flow,"a")
+        dag.update(item,"a","running")
+        dag.update(item,"a","completed")
+        for attempt in range(4):
+            task=item.pop("review")["task_id"]
+            dag.update(item,task,"running")
+            dag.update(item,task,"failed")
+            item["status"]="failed"
+            self.assertIsNone(dag.retry(item,"stale"))
+            result=dag.retry(item,task)
+            if attempt==3:
+                self.assertIsNone(result)
+                break
+            self.assertNotEqual(result["task_id"],task)
+            self.assertEqual([s["state"] for s in flow["steps"]],["completed","ready","pending"])
+            self.assertIsNone(dag.retry(item,task))
+
     def test_diamond(self):
         nodes=[step("join","left","right"),step("left","root"),step("right","root"),step("root")]
         flow=dag.create("x","goal",nodes,"codex","","ask")
@@ -121,6 +154,31 @@ class Session(unittest.IsolatedAsyncioTestCase):
         await self.wait()
         self.assertEqual(self.states(),["failed","blocked"])
         self.assertNotIn("review",self.item)
+
+    async def test_resume_after_restart(self):
+        await self.m.handle(self.msg)
+        await self.decide()
+        await self.wait()
+        failed_id = self.item["review"]["task_id"]
+        self.mock.side_effect=lambda *args:["-c","raise SystemExit(1)"]
+        await self.decide()
+        await self.wait()
+        self.reload()
+        self.assertEqual(self.states(),["completed","failed"])
+        msg=dict(type="workflow.retry",session_id=self.item["id"],task_id=failed_id)
+        await self.m.handle(msg)
+        self.reload()
+        self.assertEqual(self.states(),["completed","ready"])
+        self.assertFalse(self.m.active)
+        retry_id=self.item["review"]["task_id"]
+        self.assertNotEqual(retry_id,failed_id)
+        await self.m.handle(msg)
+        self.assertEqual(self.item["review"]["task_id"],retry_id)
+        self.mock.side_effect=provider_arguments
+        await self.decide()
+        await self.wait()
+        self.assertEqual(self.states(),["completed","completed"])
+        self.assertEqual(self.mock.call_count,3)
 
     async def test_interrupt(self):
         self.mock.side_effect=lambda *args:["-c","import time;time.sleep(30)"]

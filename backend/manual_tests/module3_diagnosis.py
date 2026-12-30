@@ -62,5 +62,14 @@ async def run():
         with patch.object(a,"predict",return_value="untrusted"):
             assert not await a.recommendation(sample)
         print("Masking, diagnosis, persisted report and session refresh passed")
+        manager.handle = Sessions.handle.__get__(manager)
+        await manager.handle(dict(type="diagnosis.request",request_id="local",log="FAILED example.py::test_case - 'Widget' object has no attribute 'field'"))
+        await manager.local_check
+        result=manager.send.await_args.args[0]
+        assert result["request_id"]=="local" and "LoRA predicted" in result["text"] and "Widget" not in result["text"]
+        print(result["text"])
+        with patch.object(a,"predict",side_effect=AssertionError):
+            assert "redacted" in await a.inspect_log("FAILED example.py::test_case - password=private")
+            assert "no model needed" in await a.inspect_log("test_calc.py:5: AssertionError")
 
 asyncio.run(run())

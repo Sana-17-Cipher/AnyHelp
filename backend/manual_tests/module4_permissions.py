@@ -159,6 +159,9 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(policy.restrict("development", "advanced", prompt), "development")
         self.assertEqual(policy.restrict("development", "read", prompt), "read")
+        generated = "Create calc.py and test_calc.py without changing any other files."
+        self.assertEqual(policy.restrict("development","advanced",generated),"development")
+        self.assertEqual(policy.write_limit(generated),["calc.py","test_calc.py"])
         limit = policy.write_limit(prompt)
         self.assertEqual(limit, ["calc.py", "test_calc.py"])
         item = {"write_limit": limit}
