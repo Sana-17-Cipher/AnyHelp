@@ -138,4 +138,5 @@ if __name__=="__main__":
             for k,v in result.items(): print(k,{a:b for a,b in v.items() if a!="classes"})
     else:
         model=PeftModel.from_pretrained(load(),adapter,local_files_only=True).eval()
-        print(diagnose(model,Index(),json.load(sys.stdin))[-1] or "")
+        result=diagnose(model,Index(),json.load(sys.stdin))
+        print(json.dumps(result) if "--details" in sys.argv else result[-1] or "")

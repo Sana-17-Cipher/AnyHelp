@@ -53,11 +53,11 @@ def summary(notes):
         return "Check remaining requirements before closing the task."
     return ""
 
-async def predict(text):
+async def predict(text, details=False):
     if not PYTHON.exists() or not (ML/"local/diagnosis-adapter/adapter_config.json").exists():
         return None
     async with LIMIT:
-        proc=await asyncio.create_subprocess_exec(str(PYTHON),str(ML/"diagnose.py"),cwd=ML,
+        proc=await asyncio.create_subprocess_exec(str(PYTHON),str(ML/"diagnose.py"),*(["--details"] if details else []),cwd=ML,
             env={**os.environ,"HF_HUB_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1"},
             stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
         try:
@@ -76,3 +76,23 @@ async def recommendation(failure):
     predicted=await predict(text)
     if predicted in HINTS:
         return f"Possible {predicted} (local model estimate). {HINTS[predicted]} Verify against the full traceback."
+
+async def inspect_log(log):
+    if not isinstance(log,str) or len(log)>4000 or clean(log)!=log:
+        return "Use a short, redacted pytest summary without credentials."
+    sample = candidate(log)
+    if not sample:
+        return "No supported exception or usable pytest summary. Include the FAILED line."
+    if sample[0]:
+        return "Traceback evidence (no model needed). " + await recommendation(sample)
+    raw = await predict(sample[1], details=True)
+    if not raw:
+        return "Local model unavailable. Check the adapter and Python environment."
+    values = json.loads(raw)
+    if not isinstance(values,list) or len(values)!=4 or any(v not in LABELS for v in values[:3]) or values[3] not in (*LABELS,None):
+        raise ValueError("Invalid diagnosis")
+    adapted, nearest, _, accepted = values
+    source = f"SmolLM2-135M-Instruct + LoRA predicted {adapted}. Retrieval suggested {nearest}. "
+    if not accepted:
+        return source + "Insufficient evidence for a recommendation. Check the traceback."
+    return source + f"Possible {accepted}. {HINTS[accepted]} Verify against the traceback."
