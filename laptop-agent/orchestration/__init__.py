@@ -2,6 +2,7 @@
 from graphlib import TopologicalSorter, CycleError
 from uuid import uuid4
 import re
+import hashlib
 
 TRANSITIONS = {
     "pending": {"ready", "blocked", "cancelled"},
@@ -169,3 +170,20 @@ def verify(node, observed, actions):
         return "Run tests after the final edit."
     node["proof"] = ", ".join(sorted(tools)) or "Response only - review manually"
     return None
+
+def snapshot_key(snapshot):
+    if not snapshot or snapshot[1] or not snapshot[0]:
+        return None
+    return hashlib.sha256(repr(sorted(snapshot[0].items())).encode()).hexdigest()
+
+
+def repair_unneeded(flow, node, snapshot):
+    if not node or not re.match(r"^if (?:the )?tests fail, ",node["text"],re.I):
+        return False
+    key = snapshot_key(snapshot)
+    if not key:
+        return False
+    for step in reversed(flow["steps"][:flow["steps"].index(node)]):
+        if step.get("tested_snapshot"):
+            return step["state"]=="completed" and step["tested_snapshot"]==key
+    return False

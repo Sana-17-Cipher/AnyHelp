@@ -26,6 +26,16 @@ class Graph(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dag.parse(plan)
 
+    def test_conditional_repair(self):
+        snapshot = ({"calc.py": b"original"}, False)
+        node = {"text":"If tests fail, correct the code and rerun pytest."}
+        flow = {"steps":[{"state":"completed","tested_snapshot":dag.snapshot_key(snapshot)},node]}
+        self.assertTrue(dag.repair_unneeded(flow,node,snapshot))
+        self.assertFalse(dag.repair_unneeded(flow,node,({"calc.py":b"changed"},False)))
+        self.assertFalse(dag.repair_unneeded(flow,node,(snapshot[0],True)))
+        node["text"]="Run pytest"
+        self.assertFalse(dag.repair_unneeded(flow,node,snapshot))
+
     def test_proof(self):
         node = {"text":"Create calc.py and test_calc.py"}
         actions = [("create_file","calc.py"),("create_file","test_calc.py")]
