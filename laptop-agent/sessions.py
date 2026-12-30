@@ -734,6 +734,7 @@ class Sessions:
         self.receipts_by_run[task_id] = []
         self.observations[task_id] = diagnostics
         before = None
+        local_check = None
         skipped_repair = False
         status, error = "failed", None
         provider = item["provider"]
@@ -751,7 +752,17 @@ class Sessions:
             if policy.brokered_provider(provider):
                 self.started.add(item["id"])
                 node = orchestration.current(item, task_id)
-                if orchestration.repair_unneeded(item.get("workflow"), node, before):
+                if node:
+                    from orchestration import checks
+                    flow = item["workflow"]
+                    if node is flow["steps"][0] and "outside_baseline" not in flow:
+                        flow["outside_baseline"] = checks.outside_scope(flow, before)
+                        self.save()
+                    local_check = checks.check(flow, node, before)
+                if local_check:
+                    proof, error = local_check
+                    status = "failed" if error else "completed"
+                elif orchestration.repair_unneeded(item.get("workflow"), node, before):
                     skipped_repair = True
                     status = "completed"
                     diagnostics.append("Repair skipped: pytest passed and scanned files are unchanged.")
@@ -891,15 +902,21 @@ class Sessions:
             node = orchestration.current(item, task_id)
             if node and policy.brokered_provider(provider):
                 if status == "completed":
-                    if skipped_repair:
+                    if local_check:
+                        if not observed or observed["files"] or observed["partial"]:
+                            error = "Project changed during verification. Review the files."
+                        else:
+                            node["proof"] = proof
+                            diagnostics.append(proof)
+                    elif skipped_repair:
                         error = None if observed and not observed["files"] and not observed["partial"] else "Project changed. Rerun pytest."
                         node["proof"] = "Repair skipped after passing pytest"
                     else:
                         error = orchestration.verify(node, observed, receipts)
-                    if not error and ("pytest","") in receipts and observed and not observed["files"]:
-                        counts = report_advice.test_counts(diagnostics) or {}
-                        if counts.get("passed") and not any(counts.get(k) for k in ("failed","errors","error")):
-                            node["tested_snapshot"] = orchestration.snapshot_key(before)
+                    if not error and ("pytest","") in receipts:
+                        node["ran_pytest"] = True
+                        if observed and not observed["files"] and not observed["partial"]:
+                            checks.record_pytest(node, item["history"], before)
                     if error:
                         status = "failed"
                 if status == "failed":

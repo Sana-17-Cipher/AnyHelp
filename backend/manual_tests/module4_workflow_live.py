@@ -33,12 +33,14 @@ async def check():
         plan = result["text"].split("\nSteps\n")[0] + """\nSteps
 - Create calc.py containing only def add(a,b): return a+b
 - Create test_calc.py containing from calc import add and def test_add(): assert add(2,3)==5 on separate lines.
-- Run pytest using the pytest action and report the result."""
+- Run pytest using the pytest action and report the result.
+- Verify exactly one test passes without failures.
+- Verify no other project files were modified."""
         await manager.handle(dict(type="task.start",task_id="live",project="demo",provider="opencode",
                                   model=OPENCODE_MODEL,access="development",step_request=goal,step_plan=plan))
         key, = manager.items
         expected = {"calc.py":"defadd(a,b):returna+b","test_calc.py":"fromcalcimportadddeftest_add():assertadd(2,3)==5"}
-        for index in range(3):
+        for index in range(5):
             manager = connect()
             item = manager.items[key]
             assert not manager.active and item["workflow"]["steps"][index]["state"]=="ready"
@@ -62,7 +64,9 @@ async def check():
             assert item["workflow"]["steps"][index]["state"]=="completed"
         assert item["workflow"]["status"]=="completed"
         assert set(p.name for p in folder.iterdir())==set(expected)
-        assert item["history"][-1]["exit_code"]==0 and "Test output: 1 passed" in item["history"][-1]["diagnostics"]
+        assert any(m.get("exit_code")==0 and "Test output: 1 passed" in m.get("diagnostics",[]) for m in item["history"])
+        assert "Verified pytest: 1 passed" in item["workflow"]["steps"][3]["proof"]
+        assert "other scanned files unchanged" in item["workflow"]["steps"][4]["proof"]
 
 
 if __name__=="__main__":
