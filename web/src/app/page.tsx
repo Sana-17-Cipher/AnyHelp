@@ -782,13 +782,13 @@ export default function Home() {
                   type: "task.cancel", session_id: conversation.id,
                 })}>Stop agent</button>
               )}
-              {conversation?.status === "failed" && (
+              {(conversation?.status === "failed" || (conversation?.status === "completed" && brokered && ceiling < 3 && lastRequest && /\b(?:fix|correct|edit|modify|update|create|run pytest)\b/i.test(lastRequest))) && (
                 <div className="draftActions">
                   {brokered && ceiling < 3 && lastRequest && <>
                     <small>This thread is limited to {accessLabel}. Open the request in a new thread to edit files and run tests. You?ll review it before sending.</small>
                     <button className="secondary" onClick={() => reopenForDevelopment(lastRequest)}>Reopen with edit and test access</button>
                   </>}
-                  <button className="secondary" disabled={!lastRequest} onClick={() => write(lastRequest)}>Retry prompt</button>
+                  {conversation.status === "failed" && <button className="secondary" disabled={!lastRequest} onClick={() => write(lastRequest)}>Retry prompt</button>}
                 </div>
               )}
             </div>
