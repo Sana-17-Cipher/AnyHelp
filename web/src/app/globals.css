@@ -672,3 +672,8 @@ dialog.pairPanel {box-sizing:border-box;width:min(460px,94vw);max-height:92dvh;o
 .accessOption input {accent-color:#779aff;}
 .accessOption svg {color:#91afff;}
 .accessNote {padding:0 2px 5px;}
+
+.stepProgress { padding-inline-start: 1.5rem; overflow-wrap: anywhere; }
+.stepProgress li { margin-block: .8rem; line-height: 1.5; }
+.stepProgress strong { text-transform: capitalize; }
+.stepProgress small { display: block; margin-block: .25rem; color: var(--muted); }

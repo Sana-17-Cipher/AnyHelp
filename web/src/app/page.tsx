@@ -49,7 +49,7 @@ type Conversation = {
   updated?: number;
   seconds?: number;
   model?: string;
-  workflow?: {status:string; steps:{id:string;text:string;state:string;reason?:string}[]};
+  workflow?: {status:string; steps:{id:string;text:string;state:string;reason?:string;task_id?:string;proof?:string;attempts?:unknown[]}[]};
   queue_paused?: boolean;
   queue?: { task_id: string; prompt: string }[];
 };
@@ -156,6 +156,7 @@ export default function Home() {
   const [planReview, setPlanReview] = useState<{
     key:string; request:string; instruction:string; text:string; clarify:boolean; ready:boolean; supportsSteps?:boolean; stepwise?:boolean
   } | null>(null);
+  const [localCheck,setLocalCheck] = useState<{request:string;key:string;log:string;text:string} | null>(null);
   const [diagnostic, setDiagnostic] = useState<Record<string,string>>({});
   const threadKey = id + "/" + conversationId;
 
@@ -336,6 +337,10 @@ export default function Home() {
             requirements:m.requirements as string[],choices:m.choices as AgentCheck["choices"],
             excluded:m.excluded as AgentCheck["excluded"]
           } : old);
+          return;
+        }
+        if (m.type === "diagnosis.result") {
+          setLocalCheck(old=>old && old.request===m.request_id ? {...old,text:String(m.text)} : old);
           return;
         }
         if (m.type === "plan.result") {
@@ -741,10 +746,20 @@ export default function Home() {
                   onClick={()=>socket.current?.send({type:"action.review",session_id:conversation.id,ticket:conversation.action?.ticket,approve})}>
                   {approve?"Approve once":"Reject"}</button>)}</div>
               </div>}
-              {conversation?.workflow && <details className="runReport" open={conversation.workflow.status==="ready" || conversation.workflow.status==="running"}>
-                <summary>Plan ? {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
-                <ol>{conversation.workflow.steps.map(s=><li key={s.id}><b>{s.state}</b> ? {s.text} {s.reason}</li>)}</ol>
-                <small>Completion reflects the agent turn. Check the execution report before approving the next step.</small>
+              {conversation?.workflow && <details className="runReport" open={conversation.workflow.status!=="completed"}>
+                <summary>Plan &middot; {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
+                <ol className="stepProgress">{conversation.workflow.steps.map(s=><li key={s.id}>
+                  <strong>{s.state}</strong> &middot; {s.text}
+                  {s.proof && <small>Evidence &middot; {s.proof.replaceAll("_"," ")}</small>}
+                  {s.reason && <small>{s.reason}</small>}
+                  {s.state==="failed" && s.task_id && ["failed","interrupted"].includes(conversation.status) &&
+                    ((s.attempts?.length ?? 0)<3 ?
+                      <button type="button" className="secondary" disabled={!online}
+                        onClick={()=>socket.current?.send({type:"workflow.retry",session_id:conversation.id,task_id:s.task_id})}>
+                        Review retry of this step
+                      </button> : <small>Retry limit reached. Review your files and revise the plan.</small>)}
+                </li>)}</ol>
+                <small>Check any partial changes before retrying. Completed steps stay saved.</small>
               </details>}
               {conversation?.review && (
                 <div className="approval">
@@ -785,10 +800,10 @@ export default function Home() {
               {(conversation?.status === "failed" || (conversation?.status === "completed" && brokered && ceiling < 3 && lastRequest && /\b(?:fix|correct|edit|modify|update|create|run pytest)\b/i.test(lastRequest))) && (
                 <div className="draftActions">
                   {brokered && ceiling < 3 && lastRequest && <>
-                    <small>This thread is limited to {accessLabel}. Open the request in a new thread to edit files and run tests. You?ll review it before sending.</small>
+                    <small>This thread is limited to {accessLabel}. Open the request in a new thread to edit files and run tests. Review it before sending.</small>
                     <button className="secondary" onClick={() => reopenForDevelopment(lastRequest)}>Reopen with edit and test access</button>
                   </>}
-                  {conversation.status === "failed" && <button className="secondary" disabled={!lastRequest} onClick={() => write(lastRequest)}>Retry prompt</button>}
+                  {conversation.status === "failed" && conversation.workflow?.status !== "failed" && <button className="secondary" disabled={!lastRequest} onClick={() => write(lastRequest)}>Retry prompt</button>}
                 </div>
               )}
             </div>
@@ -887,7 +902,20 @@ export default function Home() {
                       setPlanReview({key:planKey,request,instruction:prompt,text:"",ready:false,clarify:false});
                     } else fail("Reconnect to plan this task.");
                   }}>Plan with Codex</button>
-                <small>Shares recent messages, project filenames and framework hints with Codex</small>
+                {/(?:^FAILED |Error:|\.py:\d+: \w+Error)/m.test(prompt) &&
+                  <button type="button" disabled={!online || prompt.length>4000} onClick={()=>{
+                    const request=crypto.randomUUID();
+                    if(socket.current?.send({type:"diagnosis.request",request_id:request,log:prompt})){
+                      setLocalCheck({request,key:threadKey,log:prompt,text:""});
+                      setTimeout(()=>setLocalCheck(old=>old?.request===request && !old.text ? {...old,text:"No reply yet. Check the laptop connection."}:old),90000);
+                    } else fail("Reconnect to diagnose this log.");
+                  }}>Diagnose on laptop</button>}
+                {localCheck?.key===threadKey && localCheck.log===prompt &&
+                  <section className="runReport" role="status"><strong>Local diagnosis</strong>
+                    <p>{localCheck.text || "Checking the log on your laptop..."}</p>
+                    <small>No coding agent was called. Clear the draft when finished.</small>
+                  </section>}
+                <small>Planning shares recent messages, project filenames and framework hints with the planner.</small>
               </div>}
               <textarea
                 aria-label="Task prompt"
