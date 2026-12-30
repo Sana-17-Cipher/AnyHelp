@@ -3,7 +3,8 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { planPosition } from "@/lib/planPosition";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowUp, Check, ChevronRight, ChevronsUpDown,
   ChartNoAxesColumn, Folder, Link2, LogIn, LogOut, MessageSquare,
@@ -605,6 +606,23 @@ export default function Home() {
     });
     if (action === "delete") openThread("");
   }
+  const position = planPosition(messages ?? [], conversation?.workflow);
+  const planCard = conversation?.workflow && <details className="runReport" open={conversation.workflow.status!=="completed"}>
+                <summary>Plan &middot; {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
+                <ol className="stepProgress">{conversation.workflow.steps.map(s=><li key={s.id}>
+                  <strong>{s.state}</strong> &middot; {s.text}
+                  {s.proof && <small>Evidence &middot; {s.proof.replaceAll("_"," ")}</small>}
+                  {s.reason && <small>{s.reason}</small>}
+                  {s.state==="failed" && s.task_id && position === (messages?.length ?? 0) - 1 && ["failed","interrupted"].includes(conversation.status) &&
+                    ((s.attempts?.length ?? 0)<3 ?
+                      <button type="button" className="secondary" disabled={!online}
+                        onClick={()=>socket.current?.send({type:"workflow.retry",session_id:conversation.id,task_id:s.task_id})}>
+                        Review retry of this step
+                      </button> : <small>Retry limit reached. Review your files and revise the plan.</small>)}
+                </li>)}</ol>
+                {conversation.workflow.status==="failed" && <small>Check any partial changes before retrying. Completed steps stay saved.</small>}
+              </details>;
+
   return (
     <div className="t3root">
       <header className="appbar">
@@ -713,8 +731,10 @@ export default function Home() {
           <section className="thread">
             <div className="feed" ref={transcript}>
               <div className="new-session">New session</div>
+              {position === "before" && planCard}
               {messages?.map((entry, index) => (
-                <div key={index} className={"msg " + entry.role}>
+                <Fragment key={index}>
+                <div className={"msg " + entry.role}>
 
                   <div className="body">{entry.role === "assistant" ?
                     <Markdown remarkPlugins={[gfm]} rehypePlugins={[highlight]} components={{
@@ -743,6 +763,8 @@ export default function Home() {
                     <button className="copy" onClick={() => navigator.clipboard.writeText(entry.text)}>Copy</button>
                   )}
                 </div>
+                {position === index && planCard}
+                </Fragment>
               ))}
               {conversation?.status === "running" && diagnostic[conversation.id] &&
                 <p role="status">{diagnostic[conversation.id]}</p>}
@@ -758,21 +780,7 @@ export default function Home() {
                   onClick={()=>socket.current?.send({type:"action.review",session_id:conversation.id,ticket:conversation.action?.ticket,approve})}>
                   {approve ? (actionTitle || "Approve once") : actionName==="create_file" ? "Reject file creation" : "Reject operation"}</button>)}</div>
               </div>}
-              {conversation?.workflow && <details className="runReport" open={conversation.workflow.status!=="completed"}>
-                <summary>Plan &middot; {conversation.workflow.steps.filter(s=>s.state==="completed").length}/{conversation.workflow.steps.length} steps completed</summary>
-                <ol className="stepProgress">{conversation.workflow.steps.map(s=><li key={s.id}>
-                  <strong>{s.state}</strong> &middot; {s.text}
-                  {s.proof && <small>Evidence &middot; {s.proof.replaceAll("_"," ")}</small>}
-                  {s.reason && <small>{s.reason}</small>}
-                  {s.state==="failed" && s.task_id && ["failed","interrupted"].includes(conversation.status) &&
-                    ((s.attempts?.length ?? 0)<3 ?
-                      <button type="button" className="secondary" disabled={!online}
-                        onClick={()=>socket.current?.send({type:"workflow.retry",session_id:conversation.id,task_id:s.task_id})}>
-                        Review retry of this step
-                      </button> : <small>Retry limit reached. Review your files and revise the plan.</small>)}
-                </li>)}</ol>
-                <small>Check any partial changes before retrying. Completed steps stay saved.</small>
-              </details>}
+              {position === "live" && planCard}
               {conversation?.review && (
                 <div className="approval">
                   <p>Run with {conversation.review.switch_to || conversation.provider} in {conversation.project}?</p>
