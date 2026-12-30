@@ -34,7 +34,7 @@ def allowed_provider(key):
 SCOPED_WRITES = re.compile(
     r"\b(?:(?:do not|don't|never) (?:change|edit|modify|touch|write to) (?:any )?other files"
     r"|without (?:changing|editing|modifying|touching) (?:any )?other files"
-    r"|no other files (?:were |are |will be )?(?:changed|modified|edited|created|touched))\b", re.I
+    r"|no other (?:project )?files (?:were |are |will be )?(?:changed|modified|edited|created|touched))\b", re.I
 )
 NAMED_WRITE_LIMIT = re.compile(
     r"\b(?:only (?:create or modify|create or edit|create|edit|modify|touch)|(?:create|edit|modify|touch) only)\s+"

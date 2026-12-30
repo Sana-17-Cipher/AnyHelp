@@ -170,6 +170,12 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
             policy.restrict_writes(item, "edit_file", {"name": "other.py"})
         self.assertEqual(policy.restrict("development", "advanced", prompt + "\nDo not edit files."), "read")
 
+        full = generated + "\nCreate only calc.py and test_calc.py.\nVerify that no other project files were created or modified."
+        self.assertEqual(policy.restrict("development","advanced",full),"development")
+        self.assertEqual(policy.restrict("development","read",full),"read")
+        self.assertEqual(policy.restrict("development","advanced",full+" Do not modify files."),"read")
+        self.assertEqual(policy.write_limit(full),["calc.py","test_calc.py"])
+        self.assertEqual(policy.restrict("development","advanced","No other project files were created or modified."),"read")
     async def test_full_turn(self):
         # Real orchestration and file I/O, local responses instead of a remote API.
         import httpx
