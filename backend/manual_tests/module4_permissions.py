@@ -138,6 +138,23 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(policy.Denied):
                 await policy.run_checked(self.m,self.item,"stale","pytest","ticket",{"calc.py":"x=1"},"pytest")
 
+    def test_scoped_write_request(self):
+        prompt = (
+            "Create calc.py and test_calc.py and run pytest. Do not change any other files.\n"
+            "Create only calc.py and test_calc.py.\n"
+            "Verify that only calc.py and test_calc.py were created and no other files were changed.\n"
+            "Run pytest with caching disabled to avoid creating additional files."
+        )
+        self.assertEqual(policy.restrict("development", "advanced", prompt), "development")
+        self.assertEqual(policy.restrict("development", "read", prompt), "read")
+        limit = policy.write_limit(prompt)
+        self.assertEqual(limit, ["calc.py", "test_calc.py"])
+        item = {"write_limit": limit}
+        policy.restrict_writes(item, "create_file", {"name": "calc.py"})
+        with self.assertRaises(policy.Denied):
+            policy.restrict_writes(item, "edit_file", {"name": "other.py"})
+        self.assertEqual(policy.restrict("development", "advanced", prompt + "\nDo not edit files."), "read")
+
     async def test_full_turn(self):
         # Real orchestration and file I/O, local responses instead of a remote API.
         import httpx

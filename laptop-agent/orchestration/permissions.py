@@ -31,10 +31,46 @@ def allowed_provider(key):
     return brokered_provider(key)
 
 
+SCOPED_WRITES = re.compile(
+    r"\b(?:(?:do not|don't|never) (?:change|edit|modify|touch|write to) (?:any )?other files"
+    r"|no other files (?:were |are |will be )?(?:changed|modified|edited|created|touched))\b", re.I
+)
+NAMED_WRITE_LIMIT = re.compile(
+    r"\b(?:only (?:create or modify|create or edit|create|edit|modify|touch)|(?:create|edit|modify|touch) only)\s+"
+    r"((?:`?[\w-]+\.[\w]+`?)(?:\s*(?:,|and)\s*`?[\w-]+\.[\w]+`?)*)",
+    re.I,
+)
+
+
+EXCEPT_WRITES = re.compile(
+    r"\b(?:do not|don't|never) (?:create or modify|create or edit|create|edit|modify|touch|change)"
+    r" (?:any )?files? other than ((?:`?[\w-]+\.[\w]+`?)(?:\s*(?:,|and)\s*`?[\w-]+\.[\w]+`?)*)",
+    re.I,
+)
+
+
+def write_limit(prompt):
+    """Extract explicit root filenames for supported scoped-write instructions."""
+    names = lambda text: {n.lower() for n in re.findall(r"\b[\w-]+\.[\w]+\b", text) if valid(n)}
+    limits = [names(match[1]) for pattern in (NAMED_WRITE_LIMIT, EXCEPT_WRITES) for match in pattern.finditer(prompt)]
+    if SCOPED_WRITES.search(prompt):
+        limits.append(names(prompt))
+    return sorted(set.intersection(*limits)) if limits else None
+
+
+def restrict_writes(item, name, args):
+    allowed = item.get("write_limit")
+    if allowed is not None and name in ("edit_file", "create_file") and args["name"].lower() not in allowed:
+        raise Denied("File is outside the task's requested write scope")
+
+
 def restrict(scope, previous, prompt):
     if scope not in LEVELS or previous not in LEVELS:
         raise Denied("Invalid file access setting")
     level=min(LEVELS.index(scope),LEVELS.index(previous))
+    if write_limit(prompt):
+        prompt = EXCEPT_WRITES.sub("", SCOPED_WRITES.sub("", prompt))
+        prompt = re.sub(r"\bavoid creating additional files\b", "", prompt, flags=re.I)
     if re.search(r"\b(no file access|no tools|without (?:reading|accessing)|do not (?:read|access)|don't (?:read|access))\b",prompt,re.I):
         level=0
     elif re.search(r"\bread[ -]?only\b|\b(?:no|never|without|do not|don't|avoid)\b[^\n.]{0,80}\b(?:writ\w*|creat\w*|modif\w*|chang\w*|edit\w*|files?)\b",prompt,re.I):
@@ -197,6 +233,7 @@ async def review(manager,item,task,name,args):
     action=name if name in tools("advanced") else "unsupported"
     try:
         validate(item["access"],name,args)
+        restrict_writes(item,name,args)
         root=root_ok(manager.working_dir(item["project"],key))
         identity=root.stat()
         detail=json.dumps(args,indent=2,ensure_ascii=False)

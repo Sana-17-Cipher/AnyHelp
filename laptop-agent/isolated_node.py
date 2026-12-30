@@ -20,7 +20,7 @@ def run(files, command):
 for name,text in json.load(sys.stdin).items():
     with open(name,'x') as f: f.write(text)
 os.execv(sys.executable,[sys.executable,*sys.argv[1:]])"""
-        args=["python","-I","-c",launcher]+(["-m","pytest","-q"] if command=="pytest" else [entry])
+        args=["python","-I","-c",launcher]+(["-B","-m","pytest","-q","-p","no:cacheprovider"] if command=="pytest" else [entry])
     else:
         if command=="npm test":
             cmd=["npm","test"]

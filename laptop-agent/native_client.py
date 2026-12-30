@@ -45,12 +45,14 @@ async def generate(command, model, prompt):
             raise ValueError("Kilo unavailable or attempted a native tool")
         return "".join(e["part"]["text"] for e in events if e["type"]=="text").strip()
 
+OPENCODE_MODEL = "openai/gpt-6.2-sol"
+
+
 async def opencode_proposal(command, model, prompt):
     """Use the signed-in provider without exposing the project to OpenCode."""
-    import re
-    model = model or "openai/gpt-6.2-sol"
-    if not re.fullmatch(r"openai/[a-zA-Z0-9][a-zA-Z0-9.-]{0,99}", model):
-        raise Denied("Select a signed-in OpenAI model")
+    model = model or OPENCODE_MODEL
+    if model != OPENCODE_MODEL:
+        raise Denied("Choose openai/gpt-6.2-sol or Provider default for OpenCode")
     with tempfile.TemporaryDirectory() as directory:
         os_keys = ("SystemRoot", "WINDIR", "PATH", "COMSPEC", "PATHEXT", "USERPROFILE",
                    "APPDATA", "LOCALAPPDATA", "HOME", "HOMEDRIVE", "HOMEPATH",

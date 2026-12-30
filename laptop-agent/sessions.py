@@ -7,6 +7,7 @@ from orchestration import availability, registry, permissions as policy
 import report_advice
 import planner
 import codex_bridge, acp_bridge, kilo_gateway
+from native_client import OPENCODE_MODEL, opencode_proposal
 from kilo_native import native_config
 import httpx
 import json
@@ -319,7 +320,7 @@ class Sessions:
 
     @staticmethod
     def execution_catalog(catalog):
-        return [dict(row,brokered=True,models=["kilo/kilo-auto/free"]) if row["id"]=="kilo" else dict(row,brokered=True,models=[m for m in row.get("models",[]) if m.startswith("openai/")]) if row["id"]=="opencode" else row if policy.allowed_provider(row["id"]) else
+        return [dict(row,brokered=True,models=["kilo/kilo-auto/free"]) if row["id"]=="kilo" else dict(row,brokered=True,models=[OPENCODE_MODEL]) if row["id"]=="opencode" else row if policy.allowed_provider(row["id"]) else
                 dict(row, available=False, reason=policy.BLOCK) for row in catalog]
 
     async def snapshot(self):
@@ -340,15 +341,24 @@ class Sessions:
         result = dict(type="plan.result", request_id=request_id, supports_steps=True)
         try:
             command = executable("codex")
-            if not command:
-                raise ValueError("Missing Codex")
             context = {}
             if policy.restrict(access,(item or {}).get("access","advanced"),instruction)!="chat" and (project != NO_PROJECT or item):
                 folder = self.working_dir(project, item["id"] if item else "")
                 context = await asyncio.to_thread(evidence.inspect, folder, instruction)
-            result["text"], result["clarify"] = await planner.plan(command, project, item, instruction, context)
+            try:
+                if not command:
+                    raise ValueError("Missing Codex")
+                result["text"], result["clarify"] = await planner.plan(command, project, item, instruction, context)
+            except (OSError, ValueError, asyncio.TimeoutError):
+                fallback = executable("opencode")
+                if not fallback:
+                    raise ValueError("Missing OpenCode")
+                proposal = await opencode_proposal(
+                    fallback, OPENCODE_MODEL, planner.plan_prompt(project, item, instruction, context))
+                result["text"], result["clarify"] = planner.parse_plan(proposal)
+                result["text"] = "Planner: OpenCode (Codex unavailable)\n\n" + result["text"]
         except (OSError, ValueError, asyncio.TimeoutError):
-            result["error"] = "Plan unavailable. Check Codex sign-in and retry."
+            result["error"] = "Planning failed in Codex and OpenCode. Go back to the request and retry."
         await self.send(result)
 
     async def suggest(self, request_id, args):
@@ -562,6 +572,10 @@ class Sessions:
         model = msg.get("model", item.get("model", "") if item else "")
         if provider == "gateway":
             model = "kilo-auto/free"
+        if provider == "opencode" and model not in ("", OPENCODE_MODEL):
+            await self.send(dict(type="task.finished", task_id=task_id, status="failed",
+                                 error="Select openai/gpt-6.2-sol or Provider default for OpenCode."))
+            return
         if provider == "kilo" and model == "":
             model = "kilo/kilo-auto/free"
         if not isinstance(model, str) or (model and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,149}", model)):
@@ -617,6 +631,7 @@ class Sessions:
         item["updated"] = time.time()
         self.seen[task_id] = item["id"]
         item["access"] = access
+        item["write_limit"] = policy.write_limit(constraint_text)
         if flow:
             item["workflow"] = flow
             item["review"] = orchestration.stage(flow, task_id)
