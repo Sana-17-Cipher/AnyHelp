@@ -138,6 +138,18 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(policy.Denied):
                 await policy.run_checked(self.m,self.item,"stale","pytest","ticket",{"calc.py":"x=1"},"pytest")
 
+    def test_targeted_repair(self):
+        prompt = "Correct the failing assertion in test_calc.py without modifying calc.py. Run pytest again and verify that all tests pass."
+        self.assertEqual(policy.restrict("development","development",prompt),"development")
+        self.assertEqual(policy.restrict("development","read",prompt),"read")
+        self.assertEqual(policy.restrict("development","advanced",prompt+" Do not run tests."),"create")
+        self.assertEqual(policy.restrict("development","advanced",prompt+" Read only."),"read")
+        self.assertEqual(policy.write_limit(prompt),["test_calc.py"])
+        self.assertEqual(policy.write_limit("Edit calc.py without modifying CALC.py."),[])
+        self.assertEqual(policy.restrict("development","advanced","Review without modifying calc.py."),"read")
+        with self.assertRaises(policy.Denied):
+            policy.restrict_writes({"write_limit":policy.write_limit(prompt)},"edit_file",{"name":"calc.py"})
+
     def test_scoped_write_request(self):
         prompt = (
             "Create calc.py and test_calc.py and run pytest. Do not change any other files.\n"

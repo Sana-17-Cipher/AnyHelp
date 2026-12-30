@@ -49,10 +49,23 @@ EXCEPT_WRITES = re.compile(
 )
 
 
+# Only relax the generic "without modifying" rule for an explicit edit target.
+# The named protected file must never become a write target.
+TARGETED_EDIT = re.compile(
+    r"(?im)^[ \t]*(?:please )?(?:fix|correct|edit|modify|update)"
+    r"(?: (?:the )?(?:failing )?(?:assertion|test|bug) in)? "
+    r"\x60?([\w-]+\.\w+)\x60? (without (?:modifying|changing|editing|touching) "
+    r"\x60?([\w-]+\.\w+)\x60?)(?=[.!]?(?:\s|$))"
+)
+
+
 def write_limit(prompt):
     """Extract explicit root filenames for supported scoped-write instructions."""
     names = lambda text: {n.lower() for n in re.findall(r"\b[\w-]+\.[\w]+\b", text) if valid(n)}
     limits = [names(match[1]) for pattern in (NAMED_WRITE_LIMIT, EXCEPT_WRITES) for match in pattern.finditer(prompt)]
+    for match in TARGETED_EDIT.finditer(prompt):
+        target, protected = match[1].lower(), match[3].lower()
+        limits.append({target} if valid(target) and target != protected else set())
     if SCOPED_WRITES.search(prompt):
         limits.append(names(prompt))
     return sorted(set.intersection(*limits)) if limits else None
@@ -69,6 +82,7 @@ def restrict(scope, previous, prompt):
         raise Denied("Invalid file access setting")
     level=min(LEVELS.index(scope),LEVELS.index(previous))
     if write_limit(prompt):
+        prompt = TARGETED_EDIT.sub(lambda m: m[0][:m.start(2)-m.start()], prompt)
         prompt = EXCEPT_WRITES.sub("", SCOPED_WRITES.sub("", prompt))
         prompt = re.sub(r"\bavoid creating additional files\b", "", prompt, flags=re.I)
     if re.search(r"\b(no file access|no tools|without (?:reading|accessing)|do not (?:read|access)|don't (?:read|access))\b",prompt,re.I):
