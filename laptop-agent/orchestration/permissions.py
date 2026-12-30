@@ -32,7 +32,7 @@ def allowed_provider(key):
 
 
 SCOPED_WRITES = re.compile(
-    r"\b(?:(?:do not|don't|never) (?:change|edit|modify|touch|write to) (?:any )?other files"
+    r"\b(?:(?:do not|don't|never) (?:create or modify|create or edit|change|edit|modify|touch|write to) (?:any )?other files"
     r"|without (?:changing|editing|modifying|touching) (?:any )?other files"
     r"|no other (?:project )?files (?:were |are |will be )?(?:changed|modified|edited|created|touched))\b", re.I
 )
@@ -85,7 +85,7 @@ def restrict(scope, previous, prompt):
     if write_limit(prompt):
         prompt = TARGETED_EDIT.sub(lambda m: m[0][:m.start(2)-m.start()], prompt)
         prompt = EXCEPT_WRITES.sub("", SCOPED_WRITES.sub("", prompt))
-        prompt = re.sub(r"\bavoid creating additional files\b", "", prompt, flags=re.I)
+        prompt = re.sub(r"\b(?:avoid creating|without generating) additional files\b", "", prompt, flags=re.I)
     if re.search(r"\b(no file access|no tools|without (?:reading|accessing)|do not (?:read|access)|don't (?:read|access))\b",prompt,re.I):
         level=0
     elif re.search(r"\bread[ -]?only\b|\b(?:no|never|without|do not|don't|avoid)\b[^\n.]{0,80}\b(?:writ\w*|creat\w*|modif\w*|chang\w*|edit\w*|files?)\b",prompt,re.I):

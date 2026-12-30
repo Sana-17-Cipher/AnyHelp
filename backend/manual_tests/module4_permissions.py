@@ -158,6 +158,16 @@ class Permissions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(policy.Denied):
             policy.approval_json({"content":"person@example.com"})
 
+    def test_permission_demo_scope(self):
+        prompt = ("Create a file named permission_test.py. Do not create or modify any other files.\n"
+                  "Create only permission_test.py.\nVerify the function without generating additional files.")
+        self.assertEqual(policy.restrict("development","advanced",prompt),"development")
+        self.assertEqual(policy.restrict("development","read",prompt),"read")
+        self.assertEqual(policy.write_limit(prompt),["permission_test.py"])
+        self.assertEqual(policy.restrict("development","advanced",prompt+" Do not create or modify files."),"read")
+        with self.assertRaises(policy.Denied):
+            policy.restrict_writes({"write_limit":policy.write_limit(prompt)},"create_file",{"name":"extra.py"})
+
     def test_scoped_write_request(self):
         prompt = (
             "Create calc.py and test_calc.py and run pytest. Do not change any other files.\n"
