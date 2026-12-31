@@ -48,7 +48,7 @@ async def generate(command, model, prompt):
 OPENCODE_MODEL = "openai/gpt-6.2-sol"
 
 
-async def opencode_proposal(command, model, prompt):
+async def opencode_proposal(command, model, prompt, usage=None):
     """Use the signed-in provider without exposing the project to OpenCode."""
     model = model or OPENCODE_MODEL
     if model != OPENCODE_MODEL:
@@ -81,6 +81,13 @@ async def opencode_proposal(command, model, prompt):
                 proc.kill()
                 await proc.wait()
         events = [json.loads(line) for line in output.splitlines() if line.strip()]
+        if usage is not None:
+            from sessions import collect_usage
+            for event in events:
+                try:
+                    collect_usage("opencode", event, usage)
+                except (TypeError, AttributeError, ValueError):
+                    continue
         if proc.returncode or any(event["type"] in ("error", "tool_use") for event in events):
             raise Denied("OpenCode declined the request or attempted a native tool")
         return "".join(event["part"]["text"] for event in events if event["type"] == "text").strip()

@@ -67,7 +67,8 @@ async def turn(manager,item,prompt,task_id,usage,command=None):
                            + json.dumps(dict(available={t["function"]["name"]:t["function"]["parameters"]["required"] for t in offered},conversation=messages))
                            + ' Respond ONLY with {"name":"action_name","arguments":{"name":"filename"}} or {"answer":"final response"}. Include content for writes. Group only actions for the current request in {"actions":[{"name":"action_name","arguments":{}}]} in order. After success return answer.')
                 generate = native_client.opencode_proposal if item["provider"]=="opencode" else native_client.generate
-                raw=await generate(command,item.get("model"),request)
+                extra = {"usage": usage} if item["provider"] == "opencode" else {}
+                raw=await generate(command,item.get("model"),request,**extra)
                 raw=raw.removesuffix("<|close|>argument<|sep|><|close|>call<|sep|><|close|>tools<|sep|><|close|>message<|sep|>")
                 decision=json.loads(raw.removeprefix("```json").removesuffix("```").strip())
                 data={}
